@@ -26,6 +26,7 @@ Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist 
 |---|---|---|
 | **Windows** | `S2Q_Setup.exe` | Double-click it. Next time, start S2Q from the **S2Q** shortcut on the desktop. |
 | **Mac** | `S2Q_mac.zip` | Double-click to unzip, drag **S2Q.app** into Applications, then open it. |
+| **Linux** | `S2Q_Linux.sh` | In a terminal: `bash S2Q_Linux.sh`. Next time, start S2Q from the **S2Q** entry in the applications menu or on the desktop. |
 
 The other files (`.bat`, `.sh`, `.py`) are used by the installers behind the scenes; you don't need to run them.
 
@@ -71,14 +72,14 @@ bash install_and_run.sh
 
 ### Building the installers
 
-After changing the code, rebuild both installers on Windows:
+After changing the code, rebuild the installers on Windows:
 
 ```
 python build_installer.py
 ```
 
 This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows) and
-`S2Q_mac.zip` (no Mac needed to build it). The setup scripts accept `S2Q_ENV_NAME`,
+`S2Q_mac.zip` (no Mac needed to build it) and `S2Q_Linux.sh` (installs to `~/S2Q`; can be built on any system). The setup scripts accept `S2Q_ENV_NAME`,
 `S2Q_CONDA_HOME` and `S2Q_NO_LAUNCH=1` for testing an install in a separate folder.
 
 ## Manual Install
