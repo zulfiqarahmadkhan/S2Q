@@ -11,6 +11,8 @@ Produces, in the project folder:
   S2Q_mac.zip     macOS: S2Q.app — copies S2Q to ~/S2Q and runs install_and_run_local.sh
                   in Terminal (same steps). Built here without a Mac, so it is not signed:
                   see "READ ME FIRST (Mac).txt" inside the zip for opening it the first time.
+  S2Q_linux.tar.gz  Linux: install.sh copies S2Q to ~/S2Q, adds S2Q to the application menu
+                  (and the desktop) and runs install_and_run_local.sh (same steps).
 """
 import base64
 import io
@@ -18,6 +20,7 @@ import os
 import stat
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -238,9 +241,110 @@ def build_mac():
     print(f"[macOS]   {out}  ({out.stat().st_size / 1e6:.1f} MB)")
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Linux
+# ═══════════════════════════════════════════════════════════════════════════
+
+LINUX_INSTALL = """#!/bin/bash
+# S2Q for Linux: copy the program to ~/S2Q, add it to the application menu, set it up and start it.
+set -e
+SRC="$(cd "$(dirname "$0")/payload" && pwd)"
+DEST="$HOME/S2Q"
+echo "[*] Copying S2Q to $DEST ..."
+mkdir -p "$DEST"
+if command -v rsync >/dev/null 2>&1; then rsync -a "$SRC/" "$DEST/"; else cp -R "$SRC/." "$DEST/"; fi
+chmod +x "$DEST/install_and_run_local.sh" "$DEST/s2q.sh"
+
+# application menu entry (and a desktop icon if there is a Desktop folder)
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "$APPS"
+ENTRY="[Desktop Entry]
+Type=Application
+Name=S2Q
+Comment=Segmentation to Quantification
+Exec=bash \\"$DEST/s2q.sh\\"
+Icon=$DEST/s2q.png
+Terminal=true
+Categories=Science;Education;
+"
+printf '%s' "$ENTRY" > "$APPS/s2q.desktop"
+chmod +x "$APPS/s2q.desktop"
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+if [ -d "$DESK" ]; then
+    printf '%s' "$ENTRY" > "$DESK/S2Q.desktop"
+    chmod +x "$DESK/S2Q.desktop"
+    gio set "$DESK/S2Q.desktop" metadata::trusted true 2>/dev/null || true
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" 2>/dev/null || true
+echo "[*] S2Q added to the application menu."
+exec bash "$DEST/s2q.sh"
+"""
+
+LINUX_LAUNCHER = """#!/bin/bash
+cd "$(dirname "$0")"
+exec bash ./install_and_run_local.sh
+"""
+
+LINUX_README = """S2Q for Linux
+=============
+
+1. Unpack:            tar -xzf S2Q_linux.tar.gz
+2. Install and start: bash S2Q_linux/install.sh
+
+S2Q is copied to ~/S2Q and added to the application menu (and the desktop) as "S2Q".
+The first run sets everything up in the terminal: Miniforge (conda) if no conda is found,
+the S2Q environment, PyTorch (the CUDA build when an NVIDIA GPU is present), the packages and
+the AI models. It downloads several GB and takes 10-30 minutes; later starts take seconds.
+Afterwards start S2Q from the menu, or run:  bash ~/S2Q/s2q.sh
+
+Supported: 64-bit Linux on x86-64 or ARM (aarch64) with a desktop (X11 or Wayland).
+If the window does not open, install the Qt system libraries, e.g. on Ubuntu / Debian:
+    sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1
+"""
+
+
+def _tar_add(tf, arcname, data: bytes, executable=False):
+    info = tarfile.TarInfo(arcname)
+    info.size = len(data)
+    info.mode = 0o755 if executable else 0o644
+    info.mtime = 1767225600                      # 2026-01-01
+    tf.addfile(info, io.BytesIO(data))
+
+
+def _png() -> bytes | None:
+    try:
+        from PIL import Image
+        img = Image.open(ROOT / "app_icon.ico").convert("RGBA").resize((256, 256), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        return out.getvalue()
+    except Exception as e:
+        print(f"[Linux] no app icon ({e})")
+        return None
+
+
+def build_linux():
+    out = ROOT / "S2Q_linux.tar.gz"
+    top = "S2Q_linux"
+    with tarfile.open(out, "w:gz") as tf:
+        _tar_add(tf, f"{top}/install.sh", LINUX_INSTALL.encode(), executable=True)
+        _tar_add(tf, f"{top}/README.txt", LINUX_README.encode())
+        for src, arc in payload_files():
+            data = src.read_bytes()
+            if arc.endswith(".sh"):
+                data = data.replace(b"\r\n", b"\n")      # bash rejects Windows line endings
+            _tar_add(tf, f"{top}/payload/{arc}", data, executable=Path(arc).name in EXECUTABLE)
+        _tar_add(tf, f"{top}/payload/s2q.sh", LINUX_LAUNCHER.encode(), executable=True)
+        png = _png()
+        if png:
+            _tar_add(tf, f"{top}/payload/s2q.png", png)
+    print(f"[Linux]   {out}  ({out.stat().st_size / 1e6:.1f} MB)")
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
     print("Building S2Q installers...")
     build_windows()
     build_mac()
+    build_linux()
     print("Done.")

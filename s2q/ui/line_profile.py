@@ -6,8 +6,9 @@ from pathlib import Path
 
 import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
     QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -15,6 +16,18 @@ from PyQt6.QtWidgets import (
 _PALETTE = ["#e5484d", "#30a46c", "#3b82f6", "#d946ef", "#06b6d4", "#f59e0b", "#64748b", "#111111"]
 _NAMED = {"red": "#e5484d", "r": "#e5484d", "green": "#30a46c", "g": "#30a46c", "blue": "#3b82f6", "b": "#3b82f6",
           "intensity": "#111111"}
+
+
+def CHILD_WINDOW():
+    """Window flags for a separate window opened from the (modal) image editor.
+
+    A plain Qt.Window gets no mouse clicks on macOS while the modal editor is open (the native
+    modal session blocks every ordinary window). A Dialog-type window is exempt there, stays
+    above the editor (also in full screen) and keeps the minimise / maximise / close buttons.
+    """
+    W = Qt.WindowType
+    return (W.Dialog | W.WindowTitleHint | W.WindowSystemMenuHint | W.WindowMinimizeButtonHint
+            | W.WindowMaximizeButtonHint | W.WindowCloseButtonHint)
 
 
 def themed_window(w: QWidget):
@@ -37,14 +50,16 @@ class LineProfileWindow(QWidget):
     layers_changed = pyqtSignal()          # the user ticked / unticked a layer (or "Follow shown layers")
 
     def __init__(self, parent=None):
-        super().__init__(parent, Qt.WindowType.Window)
+        super().__init__(parent, CHILD_WINDOW())
         self.setWindowTitle("Line profile")
         self.resize(980, 860)
         themed_window(self)
         self._result = None
         self._source = ""
         self._colours: dict[str, str] = {}
+        self._user_colours: dict[str, str] = {}   # channel name → the colour the user picked
         self._layer_checks: dict[str, QCheckBox] = {}
+        self._aliases: dict[str, str] = {}     # channel name → the name the user typed
 
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
         from matplotlib.figure import Figure
@@ -73,6 +88,25 @@ class LineProfileWindow(QWidget):
         ctrl.addWidget(self.cells_chk)
         ctrl.addStretch()
         root.addLayout(ctrl)
+
+        # axis labels (empty = the default label)
+        row_ax = QHBoxLayout()
+        row_ax.setSpacing(10)
+        row_ax.addWidget(QLabel("X axis label"))
+        self.xlabel_edit = QLineEdit()
+        self.xlabel_edit.setClearButtonEnabled(True)
+        self.xlabel_edit.setToolTip("Your own X axis label (plot, saved plot and CSV). Empty = the default.")
+        row_ax.addWidget(self.xlabel_edit, 1)
+        row_ax.addSpacing(16)
+        row_ax.addWidget(QLabel("Y axis label"))
+        self.ylabel_edit = QLineEdit()
+        self.ylabel_edit.setClearButtonEnabled(True)
+        self.ylabel_edit.setToolTip("Your own Y axis label (plot and saved plot). Empty = the default, which "
+                                    "follows “Normalise each channel”.")
+        row_ax.addWidget(self.ylabel_edit, 1)
+        self.xlabel_edit.textChanged.connect(lambda _: self._draw())
+        self.ylabel_edit.textChanged.connect(lambda _: self._draw())
+        root.addLayout(row_ax)
 
         # second row: legend placement + which channels to draw
         row2 = QHBoxLayout()
@@ -132,9 +166,18 @@ class LineProfileWindow(QWidget):
         self.info = QLabel("Drag a line on the image with the Line profile tool (I).")
         self.info.setWordWrap(True)
         root.addWidget(self.info)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Channel", "Mean", "Min", "Max", "Integrated intensity", "Points"])
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["Channel  (double-click to rename)", "Colour  (click to change)",
+                                              "Mean", "Min", "Max", "Integrated intensity", "Points"])
+        self.table.horizontalHeaderItem(1).setToolTip("Click a colour to choose the colour of that channel's curve "
+                                                      "(plot, tick boxes, legend and saved plot)")
+        self.table.cellClicked.connect(self._on_cell_clicked)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
+                                   | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.table.horizontalHeaderItem(0).setToolTip(
+            "Double-click a channel name to rename it (plot legend, tick boxes, saved plot and CSV). "
+            "Clear it to go back to the original name.")
+        self.table.itemChanged.connect(self._on_name_edited)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setMaximumHeight(150)
@@ -147,7 +190,10 @@ class LineProfileWindow(QWidget):
         csv_btn.clicked.connect(self._export_csv)
         clear = QPushButton("Clear line")
         clear.clicked.connect(self.clear_requested.emit)
-        for b in (save, csv_btn, clear):
+        reset_col = QPushButton("Reset colours")
+        reset_col.setToolTip("Go back to the channels' own colours")
+        reset_col.clicked.connect(self.reset_colours)
+        for b in (save, csv_btn, clear, reset_col):
             btns.addWidget(b)
         btns.addStretch()
         root.addLayout(btns)
@@ -175,20 +221,105 @@ class LineProfileWindow(QWidget):
                           f"{n} points · {len(r['channels'])} channel(s). Integrated intensity = sum of all "
                           f"pixel values inside the line.")
         self._colours = self._channel_colours(r["channels"])
+        self.table.blockSignals(True)
         self.table.setRowCount(len(r["channels"]))
         for row, ch in enumerate(r["channels"]):
-            vals = [ch["name"], f"{ch['mean']:.4g}", f"{ch['min']:.4g}", f"{ch['max']:.4g}",
+            vals = [self.display_name(ch["name"]), "", f"{ch['mean']:.4g}", f"{ch['min']:.4g}", f"{ch['max']:.4g}",
                     f"{ch['integrated']:.6g}", str(n)]
             for col, v in enumerate(vals):
-                self.table.setItem(row, col, QTableWidgetItem(v))
+                it = QTableWidgetItem(v)
+                if col == 0:
+                    it.setData(Qt.ItemDataRole.UserRole, ch["name"])
+                    it.setToolTip(f"Original name: {ch['name']} — double-click to rename")
+                else:
+                    it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.table.setItem(row, col, it)
+            self._paint_colour_cell(row, ch["name"])
+        self.table.blockSignals(False)
         self._sync_channel_checks([c["name"] for c in r["channels"]])
         self._draw()
 
-    @staticmethod
-    def _channel_colours(channels) -> dict:
-        """A distinct colour per curve: red / green / blue channels keep their colour where possible."""
-        out, used = {}, set()
+    def display_name(self, name: str) -> str:
+        """The channel's name as shown: the user's name for it, else the original."""
+        return self._aliases.get(name, name)
+
+    def rename_channel(self, name: str, new: str):
+        new = (new or "").strip()
+        if not new or new == name:
+            self._aliases.pop(name, None)
+        else:
+            self._aliases[name] = new
+        cb = self._chan_checks.get(name)
+        if cb is not None:
+            cb.setText(self.display_name(name))
+        if self._result is not None:
+            self.table.blockSignals(True)
+            for row in range(self.table.rowCount()):
+                it = self.table.item(row, 0)
+                if it is not None and it.data(Qt.ItemDataRole.UserRole) == name:
+                    it.setText(self.display_name(name))
+            self.table.blockSignals(False)
+        self._draw()
+
+    def _on_name_edited(self, item):
+        if item.column() != 0:
+            return
+        name = item.data(Qt.ItemDataRole.UserRole)
+        if name is not None:
+            self.rename_channel(name, item.text())
+
+    # ── colours ───────────────────────────────────────────────────────────
+
+    def _paint_colour_cell(self, row: int, name: str):
+        it = self.table.item(row, 1)
+        if it is None:
+            return
+        col = QColor(self._colours.get(name, "#888888"))
+        it.setBackground(QBrush(col))
+        it.setForeground(QBrush(QColor("#000000" if col.lightness() > 140 else "#ffffff")))
+        it.setText(col.name())
+        it.setData(Qt.ItemDataRole.UserRole, name)
+        it.setToolTip(f"Colour of {self.display_name(name)} — click to change")
+
+    def _on_cell_clicked(self, row: int, col: int):
+        if col != 1:
+            return
+        it = self.table.item(row, 1)
+        name = it.data(Qt.ItemDataRole.UserRole) if it is not None else None
+        if name is None:
+            return
+        picked = QColorDialog.getColor(QColor(self._colours.get(name, "#888888")), self,
+                                       f"Colour of {self.display_name(name)}")
+        if picked.isValid():
+            self.set_channel_colour(name, picked.name())
+
+    def set_channel_colour(self, name: str, colour: str | None):
+        """Give channel *name* its own colour (None = back to the default). Kept for new lines / time points."""
+        if colour:
+            self._user_colours[name] = colour
+        else:
+            self._user_colours.pop(name, None)
+        if self._result is not None:
+            self._colours = self._channel_colours(self._result["channels"])
+            for row in range(self.table.rowCount()):
+                it = self.table.item(row, 1)
+                if it is not None:
+                    self._paint_colour_cell(row, it.data(Qt.ItemDataRole.UserRole))
+            self._sync_channel_checks(list(self._chan_checks))
+        self._draw()
+
+    def reset_colours(self):
+        self._user_colours.clear()
+        self.set_channel_colour("", None)
+
+    def _channel_colours(self, channels) -> dict:
+        """A distinct colour per curve: the user's colour if picked, else red / green / blue channels keep
+        their colour where possible."""
+        out = {ch["name"]: self._user_colours[ch["name"]] for ch in channels if ch["name"] in self._user_colours}
+        used = set(out.values())
         for i, ch in enumerate(channels):
+            if ch["name"] in out:
+                continue
             col = channel_colour(ch["name"], i)
             if col in used:
                 col = next((c for c in _PALETTE if c not in used), col)
@@ -249,7 +380,8 @@ class LineProfileWindow(QWidget):
             cb.deleteLater()
         self._chan_checks = {}
         for i, name in enumerate(names):
-            cb = QCheckBox(name)
+            cb = QCheckBox(self.display_name(name))
+            cb.setToolTip(f"{name} — rename it in the table below (double-click the name)")
             cb.setChecked(old.get(name, True))
             cb.toggled.connect(lambda _: self._draw())
             self._chan_box.addWidget(cb)
@@ -257,6 +389,28 @@ class LineProfileWindow(QWidget):
         for i, (name, cb) in enumerate(self._chan_checks.items()):
             cb.setStyleSheet(f"QCheckBox {{ color: {self._colours.get(name, channel_colour(name, i))}; "
                              f"font-weight: 600; }}")
+
+    def _x_label(self) -> str:
+        unit = self._result["unit"] if self._result is not None else "px"
+        return self.xlabel_edit.text().strip() or f"Distance along the line ({unit})"
+
+    def _y_label(self) -> str:
+        return self.ylabel_edit.text().strip() or (
+            "Normalised intensity" if self.norm_chk.isChecked() else "Intensity (mean across the line width)")
+
+    def _y_values(self, ch) -> np.ndarray:
+        """The curve as plotted: original values, or 0–1 when “Normalise each channel” is on."""
+        y = np.asarray(ch["profile"], dtype=float)
+        if self.norm_chk.isChecked():
+            lo, hi = float(np.min(y)), float(np.max(y))
+            y = (y - lo) / (hi - lo) if hi > lo else y * 0
+        return y
+
+    def _update_placeholders(self):
+        unit = self._result["unit"] if self._result is not None else "px"
+        self.xlabel_edit.setPlaceholderText(f"Distance along the line ({unit})")
+        self.ylabel_edit.setPlaceholderText(
+            "Normalised intensity" if self.norm_chk.isChecked() else "Intensity (mean across the line width)")
 
     def _resize_plot(self, *_):
         w, h = self.plot_w.value(), self.plot_h.value()
@@ -270,6 +424,8 @@ class LineProfileWindow(QWidget):
         self._draw()
 
     def _draw(self, fig=None):
+        if hasattr(self, "ylabel_edit"):
+            self._update_placeholders()
         fig = fig or self.fig
         fig.clear()
         ax = fig.add_subplot(111)
@@ -289,14 +445,11 @@ class LineProfileWindow(QWidget):
                 cb = self._chan_checks.get(ch["name"])
                 if cb is not None and not cb.isChecked():
                     continue
-                y = ch["profile"]
-                if self.norm_chk.isChecked():
-                    lo, hi = float(np.min(y)), float(np.max(y))
-                    y = (y - lo) / (hi - lo) if hi > lo else y * 0
+                y = self._y_values(ch)
                 ax.plot(d, y, color=self._colours.get(ch["name"], channel_colour(ch["name"], i)), lw=1.8,
-                        ls=["-", "--", ":", "-."][ch.get("layer", 0) % 4], label=ch["name"])
-            ax.set_xlabel(f"Distance along the line ({r['unit']})")
-            ax.set_ylabel("Normalised intensity" if self.norm_chk.isChecked() else "Intensity (mean across the line width)")
+                        ls=["-", "--", ":", "-."][ch.get("layer", 0) % 4], label=self.display_name(ch["name"]))
+            ax.set_xlabel(self._x_label())
+            ax.set_ylabel(self._y_label())
             ax.set_xlim(d[0], d[-1] if len(d) > 1 else 1)
             ax.grid(True, color="#e5e5e5", lw=0.6)
             for s in ("top", "right"):
@@ -343,17 +496,22 @@ class LineProfileWindow(QWidget):
         r = self._result
         with open(path, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            names = [c["name"] for c in r["channels"]]
-            w.writerow([f"distance_{r['unit']}"] + [f"{n} (mean across width)" for n in names]
+            names = [self.display_name(c["name"]) for c in r["channels"]]
+            norm = self.norm_chk.isChecked()
+            what = "normalised 0-1" if norm else "mean across width"
+            xhead = self.xlabel_edit.text().strip() or f"distance_{r['unit']}"
+            w.writerow([xhead] + [f"{n} ({what})" for n in names]
                        + (["cell_label"] if r.get("labels") is not None else []))
+            ys = [self._y_values(c) for c in r["channels"]]
             for i, dist in enumerate(r["distance"]):
-                row = [f"{dist:.4f}"] + [f"{c['profile'][i]:.6g}" for c in r["channels"]]
+                row = [f"{dist:.4f}"] + [f"{y[i]:.6g}" for y in ys]
                 if r.get("labels") is not None:
                     row.append(int(r["labels"][i]))
                 w.writerow(row)
             w.writerow([])
-            w.writerow(["channel", "mean", "min", "max", "integrated_intensity", "line_length", "line_width_px"])
+            w.writerow(["channel", "mean (original values)", "min (original values)", "max (original values)",
+                        "integrated_intensity (original values)", "line_length", "line_width_px"])
             for c in r["channels"]:
-                w.writerow([c["name"], f"{c['mean']:.6g}", f"{c['min']:.6g}", f"{c['max']:.6g}",
+                w.writerow([self.display_name(c["name"]), f"{c['mean']:.6g}", f"{c['min']:.6g}", f"{c['max']:.6g}",
                             f"{c['integrated']:.6g}", f"{r['length']:.3f} {r['unit']}", r["width"]])
         QMessageBox.information(self, "Exported", f"Line profile saved to:\n{path}")

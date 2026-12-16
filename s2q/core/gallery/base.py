@@ -71,7 +71,7 @@ class Role:
 
 @dataclass
 class Opt:
-    """A plot option. type: 'int', 'float', 'bool', 'choice', 'str', 'cmap', 'color'."""
+    """A plot option. type: 'int', 'float', 'bool', 'choice', 'str', 'cmap', 'color', 'ticks', 'recolor'."""
     key: str
     label: str
     type: str
@@ -127,6 +127,13 @@ COMMON_OPTS = [
     Opt("legend", "Legend", "choice", "best", choices=["best", "outside right", "below", "off"]),
     Opt("grid", "Grid lines", "bool", True),
     Opt("fit", "Fit text automatically", "bool", True),
+    Opt("point_size", "Point size (%)", "int", 100, lo=10, hi=1000, step=10),
+    Opt("rows", "Data rows (from – to)", "rows", ""),
+    Opt("xrange", "X axis range / step", "range", ""),
+    Opt("yrange", "Y axis range / step", "range", ""),
+    Opt("xticks", "X tick labels", "ticks", ""),
+    Opt("yticks", "Y tick labels", "ticks", ""),
+    Opt("recolor", "Plot colours", "recolor", ""),
 ]
 
 
@@ -321,6 +328,69 @@ def default_opts(spec: PlotSpec) -> dict:
     return out
 
 
+def _apply_edits(fig, o: dict):
+    """The user's edits on top of any plot: point size, colours, tick labels. The plot's own colours
+    and tick labels (before the edits) are kept on the figure for the editor."""
+    from s2q.core.gallery import edit
+    try:
+        edit.scale_points(fig, o.get("point_size", 100) or 100)
+    except Exception:
+        pass
+    try:
+        fig.s2q_colours = edit.plot_colours(fig)
+        rec = o.get("recolor") or {}
+        if isinstance(rec, str):
+            rec = dict(p.split(">", 1) for p in rec.split(";") if ">" in p)
+        edit.recolour(fig, rec)
+    except Exception:
+        fig.s2q_colours = []
+    apply_ranges(fig, o)
+    try:
+        fig.s2q_limits = {w: edit.axis_limits(fig, w) for w in ("x", "y")}
+    except Exception:
+        fig.s2q_limits = {"x": None, "y": None}
+    try:
+        fig.s2q_ticks = {w: edit.tick_texts(fig, w) for w in ("x", "y")}
+        for w in ("x", "y"):
+            edit.set_tick_texts(fig, w, o.get(f"{w}ticks", "") or "")
+    except Exception:
+        fig.s2q_ticks = {"x": [], "y": []}
+
+
+def apply_ranges(fig, o: dict):
+    from s2q.core.gallery import edit
+    for w in ("x", "y"):
+        try:
+            edit.set_range(fig, w, o.get(f"{w}range", "") or "")
+        except Exception:
+            pass
+
+
+def parse_rows(text) -> tuple:
+    """'from; to' (1-based table rows, both included; empty = first / last) → (start, stop) or (None, None)."""
+    parts = [p.strip() for p in str(text or "").replace(",", ";").replace("-", ";").split(";")] + ["", ""]
+    vals = []
+    for p in parts[:2]:
+        try:
+            vals.append(int(float(p)))
+        except ValueError:
+            vals.append(None)
+    return vals[0], vals[1]
+
+
+def select_rows(df, text):
+    """Only the table rows from – to (1-based, as numbered in the data preview)."""
+    a, b = parse_rows(text)
+    if df is None or (a is None and b is None):
+        return df
+    n = len(df)
+    a = 1 if a is None or a < 1 else a
+    b = n if b is None or b < 1 or b > n else b
+    if a > b:
+        a, b = b, a
+    return df.iloc[a - 1:b]
+
+
 def render(spec: PlotSpec, df, cols: dict | None = None, opts: dict | None = None,
            size: tuple | None = None, dpi: int = 100):
     """Draw *spec* into a new white Figure (no pyplot; safe in worker threads)."""
@@ -328,14 +398,27 @@ def render(spec: PlotSpec, df, cols: dict | None = None, opts: dict | None = Non
     o = default_opts(spec)
     o.update(opts or {})
     c = auto_columns(spec, df) if cols is None else cols
+    df = select_rows(df, o.get("rows", ""))
     w, h = size or spec.size
     fig = Figure(figsize=(w, h), dpi=dpi, facecolor="white", layout="constrained")
     import matplotlib as mpl
     with mpl.rc_context({"font.size": o.get("font", 11), "axes.titlesize": o.get("font", 11) * 1.15,
                          "font.family": "sans-serif", "axes.unicode_minus": False}):
         spec.draw(fig, df, c, o, Style(o))
+        _apply_edits(fig, o)
+        fig.s2q_stats = None
+        if opts and "stat_method" in opts:       # the editor asks for statistics (not the card pictures)
+            from s2q.core.gallery import analysis
+            res = analysis.run(spec, df, c, o)
+            fig.s2q_stats = res
+            try:
+                analysis.annotate(fig, res, o.get("stat_show", "None"), float(o.get("stat_alpha", 0.05)))
+            except Exception:
+                pass
+            apply_ranges(fig, o)                # the user's range wins over the room made for brackets
         if o.get("fit", True):
             # turn / thin crowded tick labels, push colliding labels apart, keep text inside
             from s2q.core.gallery.fit import fit_text
             fit_text(fig)
+            apply_ranges(fig, o)                # the user's range is final (text fitting may widen an axis)
     return fig

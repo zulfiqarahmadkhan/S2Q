@@ -2,7 +2,7 @@
 
 S2Q finds cells in microscopy images, measures them, lets you correct the result by hand, trains your own models, and plots the measurements. The sidebar follows that order:
 
-**Home → Segmentation → Correction → Training → Viewer → Plotting → Tools**
+**Home → Segmentation → Correction → Training → Viewer → S2QPlotting → Tools**
 
 At the bottom of the sidebar:
 
@@ -45,16 +45,19 @@ Pick an image (or **Choose image…**) and press **Open editor**. The mask is fo
 - **Images without masks:** a folder of images that have no masks yet also works. Its images are listed as **"(no mask yet)"**, and opening one starts an empty mask to draw on. That mask is saved in the mask folder.
 - **Open a specific pair — or a whole folder:** open any image (**File…**); leave the mask empty to start a new one. Or press **Folder…** to pick a folder of images: the editor opens with all of them, and ◀ Previous / Next ▶ walks through them. The mask field can be a mask file or a **folder of masks**, matched to the images by file name; images without a mask start with an empty one, saved in that mask folder (or next to the images when none is given).
 
-**Image formats.** The editor opens TIFF (`.tif` and `.tiff`, including Fiji / ImageJ stacks and hyperstacks: the first time point is shown, Z-stacks as a maximum projection, channels kept), PNG, JPEG, BMP, GIF (first frame), WebP, JPEG 2000 and PGM / PPM / PNM. Masks can be TIFF or PNG (as Cellpose saves them, `name_cp_masks.png`); when a mask exists in both, the TIFF is used.
+**Image formats.** The editor opens TIFF (`.tif` and `.tiff`, including Fiji / ImageJ stacks and hyperstacks: time series and Z-stacks open with the **Plane** panel below, so each frame can be shown and corrected; channels kept), PNG, JPEG, BMP, GIF (first frame), WebP, JPEG 2000 and PGM / PPM / PNM. Masks can be TIFF or PNG (as Cellpose saves them, `name_cp_masks.png`); when a mask exists in both, the TIFF is used.
 
 **Microscopy files.** Besides these, the editor opens:
 - ND2, LIF, CZI and LSM files;
 - OME-TIFF;
 - OME-Zarr: use **Zarr folder…**, because these images are folders.
 
-For files with several series, time points, channels or Z-planes, a **Plane** panel appears:
-- **Choose the plane:** series, time point, Z-plane or **Max projection**, and one channel or all channels in colour.
-- **Masks per plane:** each series / time point / Z-plane has its own mask file, e.g. `movie_t3_cp_masks.tif`. Changing the time point saves the current mask and opens that time point's mask. **[** and **]** step through time.
+For files with several series, time points, channels or Z-planes, a **Plane** panel appears. This includes plain multi-frame TIFF files (a time series of 10 frames shows Time 1 … 10; frames saved without a named axis count as time points, Z-stacks open as Max projection with Z 1 … N to choose):
+- **Choose the plane:** series, time point, Z-plane or **Max projection**, and one channel (grey) or **All channels (colour)**.
+- **Show (channel ticks):** with All channels, every channel is mixed in its own colour. Channel names such as DAPI, GFP / Alexa 488, mCherry / Cy3, Cy5, Red or Green give their usual colour; otherwise 2 channels are green / magenta, 3 red / green / blue, up to 7 red, green, blue, cyan, magenta, yellow, grey. Untick channels to hide them; the choice stays while you step through time points and Z-planes. TIFF files with only channels (e.g. a 2-channel Fiji image) also get the Plane panel.
+- **Fiji "Images to Stack" files:** the slice labels (the original file names) decide what the slices are. Labels that differ only by a channel tag (`_ch00` / `_ch02`, `C1-` / `C2-`, DAPI, GFP …) make them **channels**; other file names make them **time points**; no labels keep them as Z-planes. Channels saved as colour pictures keep their own colour in the colour view.
+- **Masks per plane:** each series / time point / Z-plane has its own mask file, e.g. `movie_t3_cp_masks.tif`. Changing the time point saves the current mask and opens that time point's mask. An older single mask (`movie_cp_masks.tif`) is used for the first time point.
+- **Carry the mask to new time points / Z-planes** (on by default): a time point or Z-plane without a mask of its own starts with a copy of the mask you just left, so cells segmented at time 1 are already there at time 2, 3 … — correct them where they moved, then save (Autosave saves when you move on). Planes that already have a saved mask open their own; another series starts empty. Untick it to start every new plane empty. **[** and **]** step through time.
 - **Channels share a mask:** changing the channel keeps the same mask.
 
 Press **F1** in the editor for every shortcut. The main tools:
@@ -89,7 +92,7 @@ Draw a line with the Line profile tool and a separate window opens, with:
   - **Save plot…** saves a PNG, SVG, PDF or JPG on a white background, at the chosen size and 300 dpi.
   - **Export CSV…** saves every point of every channel, the cell label under each point, and the summary table.
 
-The profile follows your edits and changes of time point. With the Line profile tool:
+The profile follows your edits and changes of time point. **Rename channels:** double-click a name in the Channel column of the table (e.g. Channel 1 → DAPI) and press Enter; the tick boxes, the legend, the saved plot and the CSV use the new name while the window is open (clear it to go back). **Curve colours:** click a channel's cell in the Colour column and pick any colour; the curve, tick box, legend and saved plot use it, also for new lines and time points (**Reset colours** goes back to the channels' own colours). **Axis labels:** type your own X and Y axis labels (empty = the default). **Export CSV** saves the curves as plotted: normalised 0–1 when “Normalise each channel” is on, original values when it is off (the summary rows always give the original mean / min / max / integrated intensity). With the Line profile tool:
 - **Move the line:** drag it by its middle. The cursor shows a move arrow over the line.
 - **Adjust an end:** drag one of its two end points.
 - **Delete it:** click on the line, or press **Clear line**.
@@ -101,7 +104,7 @@ Other controls:
 - **Undo / redo:** Ctrl+Z and Ctrl+Y.
 - **Zoom and pan:** + and − to zoom, Space + drag to pan.
 - **Cell information:** hover a cell to see its number, area and intensity. **Show cell numbers** labels all cells.
-- **Colour:** RGB, R, G or B, with intensity, brightness and contrast sliders.
+- **Colour:** RGB, R, G or B, with intensity, brightness and contrast sliders. Images open **as they are, with no enhancement**: 8-bit values are shown 0–255, 16-bit values by the camera's bit depth (0–4095 for 12-bit, 0–16383 for 14-bit, else 0–65535), all channels on the same scale. **Auto contrast (stretch each channel)** stretches each channel between its 0.5 and 99.5 percentiles to make dim fluorescence visible; it is off by default, remembered, and changes only the display, never the measurements.
 - **View (in the Mask panel, or V):**
   - **Image + mask**;
   - **Cells only:** the segmented area, with the background removed;
@@ -167,29 +170,49 @@ Other controls:
 
 Browse a folder of images and masks as thumbnails (tick **Include subfolders** to include them). Click a thumbnail to preview it, scroll to zoom and drag to pan. Use **← Previous / Next →** or the arrow keys to move between images.
 
-## Plotting
+## S2QPlotting
 
-The Plotting page has two tabs: **Compare groups** and **SRPlots**.
+The S2QPlotting page shows the plots straight away (no tabs).
 
-- **Compare groups:** load a results folder, then choose a measurement and group by well, stage, channel, type, image or **condition**. Name conditions like `A6,A7=WT; A8-A10=mutant`.
-  - **Plots:** box or violin.
-  - **Tests:** Mann-Whitney, Welch t-test or Kruskal-Wallis, with corrected pairwise tests.
-  - **Statistical unit:**
-    - *Cells* treats every cell as a sample;
-    - *Image means* uses one value per image, which is more honest when there are several images per group.
-  - **Export table (CSV).**
+### 126 plot types
 
-**Save plot…** always saves on a white background (PNG, SVG or PDF), whatever the app theme.
+S2QPlotting draws any of 126 chart types from **any table** — a CSV / TSV / TXT file, an Excel sheet (pick the sheet), or S2Q's own measurement sheets. The types follow the list of the bioinformatics.com.cn plotting tools, grouped as: bar charts · line & area · pie, donut & proportions · distributions (box, violin, raincloud…) · scatter & correlation · heatmaps, clusters & PCA · clinical & statistics (KM survival, ROC, forest…) · sets & flows (Venn, UpSet, Sankey, chord) · transcriptome & enrichment (volcano, enrichment bubbles…) · genome & sequence (Manhattan, SNP density, motif logo, oncoplot…).
 
-### SRPlots (126 plot types)
-
-The fourth tab draws any of 126 chart types from **any table** — a CSV / TSV / TXT file, an Excel sheet (pick the sheet), or S2Q's own measurement sheets. The types follow the list of the bioinformatics.com.cn plotting tools, grouped as: bar charts · line & area · pie, donut & proportions · distributions (box, violin, raincloud…) · scatter & correlation · heatmaps, clusters & PCA · clinical & statistics (KM survival, ROC, forest…) · sets & flows (Venn, UpSet, Sankey, chord) · transcriptome & enrichment (volcano, enrichment bubbles…) · genome & sequence (Manhattan, SNP density, motif logo, oncoplot…).
-
-1. **Choose a plot.** The tab opens on picture cards of all plot types (18 per page, in the order of the original site; **Previous / 1 … 7 / Next** below the cards). Narrow the cards with the menu on the left (*ALL modules*, *Basic plot → pie / bar / line / scatter plot*, *Genome*, *Transcriptome*, *Epigenome*, *Clinical plot*, *Miscellaneous*) or type a keyword or number and press **Search**. Click a card to open that plot; **← All plots** goes back. The plot is drawn at once with its **example data**, which also shows the table layout it expects; **Save example as template…** saves that table to fill in with your own values.
+1. **Choose a plot.** The page opens on picture cards of all plot types (18 per page, in the order of the original site; **Previous / 1 … 7 / Next** below the cards). Narrow the cards with the menu on the left (*ALL modules*, *Basic plot → pie / bar / line / scatter / violin / box & distribution plot*, *Genome*, *Transcriptome*, *Epigenome*, *Clinical plot*, *Miscellaneous*) or type a keyword or number and press **Search**. Click a card to open that plot; **← All plots** goes back. The plot is drawn at once with its **example data**, which also shows the table layout it expects; **Save example as template…** saves that table to fill in with your own values.
    The plot (with size, **Draw** and **Save figure…**) is at the top; **Data**, **Columns** and **Options** are underneath. The preview has the true proportions of the saved figure.
 2. **Load your table** with **Browse**. For each input of the plot (e.g. *Groups*, *Values*) pick a column under **Columns**; S2Q guesses them from left to right. Inputs marked *(optional)* can stay *(none)*; inputs with a list take several columns (tick them).
 3. **Options:** the plot's own settings (e.g. SD / SEM, test, thresholds) and the common ones — title, axis labels, colours (Nature, Science, Lancet, colour-blind safe…), colour map, font size, legend position (or off) and grid lines. With **Redraw automatically** on, the preview follows every change.
+   - **Plot colours:** one swatch for every colour the plot uses (bars, wedges, points, lines…). Click a swatch to pick a new colour; everything of that colour changes. Works for every plot type; **Reset colours** goes back.
+   - **X / Y tick labels:** your own tick labels, in order, separated by `;` (an empty entry keeps that label, e.g. `;;New` changes only the third). **Current** fills in the present labels to edit them. With the X / Y axis labels and the title, all text of the plot can be changed.
+   - **Data rows (from – to):** plot only part of the table, e.g. rows `4` to `56` (row numbers as in the data preview; both included). Leave *from* empty to start at the first row, *to* empty to go to the last. The statistics use the same rows.
+   - **X / Y axis range / step:** the lowest and highest value of each axis and the distance between ticks (e.g. `0` – `50`, step `5` gives 0, 5, 10 … 50). Leave a box empty to keep the plot's own value (e.g. only a maximum). **Current** fills in the present range to edit it. Log axes keep their own tick spacing.
+   - **Point size (%):** makes every data point / marker bigger or smaller (100 % = as drawn).
+   The saved figure uses all these changes.
 4. **Save figure…** writes PNG, TIFF, SVG, PDF or JPG on white, at the **Save DPI** (300 by default) and the chosen size in inches.
+
+### Statistics
+
+Under **Options** each plot has a **Statistics** box with the tests that fit its data. The line at the top says what kind of data the plot shows; plots that show results or structure (Venn, Sankey, volcano of a finished analysis…) offer no test.
+
+| Plot data | Tests offered | Post hoc |
+|---|---|---|
+| Groups of values (box, violin, raincloud, beeswarm, bars with SD, ridgeline…) | Unpaired (Student) t-test, Welch t-test, Mann-Whitney U; one-way ANOVA, Welch ANOVA, Kruskal-Wallis; paired t-test, Wilcoxon, repeated-measures ANOVA and Friedman with rows in the same order | Tukey HSD, Games-Howell, Dunn (Holm / Bonferroni), Dunnett (vs first group), t-tests or Mann-Whitney (Holm / Bonferroni) |
+| Same subjects in every group (box plot with paired lines) | Paired t-test, Wilcoxon signed-rank, repeated-measures ANOVA (with Greenhouse-Geisser), Friedman, and the unpaired tests | Paired t-tests or Wilcoxon (Holm / Bonferroni) |
+| Two factors (dot bars, split violin, grouped error bars) | Two-way ANOVA (type II, with interaction), Scheirer-Ray-Hare (nonparametric two-way), one-way on the first factor | Second factor compared within each level of the first (Holm / Bonferroni) |
+| Columns on the same rows (expression lines, heatmaps, radar…) | Repeated-measures ANOVA, Friedman, paired t / Wilcoxon, or the unpaired tests | as above |
+| X–Y numbers (scatter, regression, quadrant, marginal…) and series over X (line, area) | Pearson (with 95 % CI), Spearman, Kendall, linear regression (slope, intercept, R²); per series for line plots | — |
+| Correlation matrices | Pearson / Spearman / Kendall for every pair (Holm-adjusted) | — |
+| One distribution (QQ, density, histogram) | Shapiro-Wilk, D'Agostino-Pearson, Kolmogorov-Smirnov, Anderson-Darling; one-sample t-test or Wilcoxon against a **Hypothetical value**; group tests when a group column is chosen | — |
+| Counts per category (pie, donut, waffle, funnel…) | Chi-square goodness of fit, exact binomial (2 categories) | — |
+| Two categories (mosaic, balloon, stacked bars, two-layer pie, alluvial…) | Chi-square test of independence (Cramér's V), G-test, Fisher exact (2×2, odds ratio) | — |
+| Two columns on the same items (dumbbell, butterfly…) | Paired t-test, Wilcoxon signed-rank, Pearson, Spearman | — |
+| Survival (Kaplan-Meier) | Log-rank, median survival, pairwise log-rank (Holm) | — |
+
+- **Auto** (default) checks normality (Shapiro-Wilk) and equal variances (Brown-Forsythe) and picks the test: t-test / ANOVA when normal with equal variances, Welch when variances differ, Mann-Whitney / Kruskal-Wallis when not normal; the note in the results says what it chose and why. **Post hoc: Auto** uses Tukey after ANOVA, Games-Howell after Welch ANOVA and Dunn (Holm) after Kruskal-Wallis.
+- **Significance level α** (0.05 by default). Stars: ns p ≥ α, \* p < 0.05, \*\* p < 0.01, \*\*\* p < 0.001, \*\*\*\* p < 0.0001.
+- **Show on plot:** the summary line, and brackets with stars or p-values over the significant pairs. They are part of the saved figure.
+- The results (test, statistic, df, p, effect size such as Hedges g, η², ε², Kendall W or Cramér's V; post hoc table; descriptive statistics with mean, SD, SEM, 95 % CI, median, quartiles; the normality and variance checks) appear below. **Copy results** puts them on the clipboard, **Export results…** saves them as CSV or Excel.
+- Paired tests need the same subjects in every group: a subject column (box plot with paired lines) or, for other group plots, the rows in the same order within each group.
 
 **Text adapts to the size.** With **Fit text automatically** on (default), every plot adjusts its text to the chosen size, font size and data: crowded axis labels are turned (35° … 90°), long ones wrapped onto two lines and, only if they still do not fit, thinned to every 2nd / 3rd label; crowded y labels get a slightly smaller font; gene / point labels with pointer lines are pushed apart (also off the legend); labels inside bars shrink to the bar (or are hidden on very thin bars); value labels above bars get room by extending the axis; axis titles, panel titles and legends that are too long wrap, shrink or use fewer columns; text never leaves the figure. Switch it off to see the plot exactly as drawn.
 
@@ -215,7 +238,8 @@ Nothing has to be installed first. If there is no conda, the installer installs 
   - **Older macOS:** right-click the app → **Open**.
 
   A Terminal window then does the setup; keep it open while S2Q runs.
-- **Developers:** after changing the code, run `python build_installer.py` on Windows. It builds both `S2Q_Setup.exe` and `S2Q_mac.zip`.
+- **Linux:** run `tar -xzf S2Q_linux.tar.gz` and then `bash S2Q_linux/install.sh`. It installs S2Q to `~/S2Q`, adds **S2Q** to the application menu and the desktop, and does the setup in the terminal. Start S2Q from the menu afterwards. If the window does not open on Ubuntu / Debian, run `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
+- **Developers:** after changing the code, run `python build_installer.py` on Windows. It builds `S2Q_Setup.exe`, `S2Q_mac.zip` and `S2Q_linux.tar.gz`.
 - **GitHub:** `install_and_run.bat` / `install_and_run.sh` install from GitHub (needs Git).
 - **PyTorch:** `install_torch.py` picks the build for your NVIDIA driver; see the README.
 

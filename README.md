@@ -13,7 +13,7 @@ Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist 
 - **Models** — Choose a pretrained model (Cellpose-SAM; StarDist 2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018, 2D_demo) or "Custom (my trained model)"; all pretrained models are downloaded by the installer
 - **Training** — Fine-tune Cellpose (GPU) or train StarDist (from scratch, from a pretrained model, or from your own model); choose Training % / Testing %; progress after every step and the loss after every epoch; early stopping when the model stops improving; list of your trained models that can be sent straight to Segmentation
 - **Model testing** — "Test model" evaluates on the held-out test images and saves paper-ready results: AP / precision / recall / F1 at IoU 0.5 and 0.75, mAP 0.5:0.95, panoptic quality, pixel Dice / Jaccard / AUROC / AUPRC, count error, all with 95 % bootstrap CIs (CSV), plus ROC, PR and other figures (PNG 300 dpi + SVG) and example overlays
-- **Plotting** — **compare groups** (wells, stages, or your own conditions such as "A6,A7=WT; A8-A10=mutant") with box / violin plots, Mann-Whitney / t-test / Kruskal-Wallis, and CSV export; **SRPlots** with 126 plot types for any CSV / Excel table (bars, pies, box / violin / raincloud, scatter & correlation, heatmaps & PCA, KM / ROC / forest, Venn / UpSet / Sankey / chord, volcano & enrichment, Manhattan / SNP density / motif logo / oncoplot …), each with example data, saved at 300 dpi on white
+- **S2QPlotting** — 126 plot types for any CSV / Excel table (bars, pies, box / violin / raincloud, scatter & correlation, heatmaps & PCA, KM / ROC / forest, Venn / UpSet / Sankey / chord, volcano & enrichment, Manhattan / SNP density / motif logo / oncoplot …), each with example data, saved at 300 dpi on white
 - **Channel check** (Tools) — Table of which channel images exist / are missing for every well before a run
 - **Image Enhancer** (Tools) — Background subtraction, denoising, contrast (CLAHE), sharpening and 2× upsampling for one image or a whole folder
 - **Day / night theme** — Toggle at the bottom of the sidebar; remembered between sessions
@@ -26,6 +26,7 @@ Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist 
 |---|---|---|
 | **Windows** | `S2Q_Setup.exe` | Double-click it. Next time, start S2Q from the **S2Q** shortcut on the desktop. |
 | **Mac** | `S2Q_mac.zip` | Double-click to unzip, drag **S2Q.app** into Applications, then open it. |
+| **Linux** | `S2Q_linux.tar.gz` | `tar -xzf S2Q_linux.tar.gz` then `bash S2Q_linux/install.sh`. Next time, start **S2Q** from the application menu. |
 
 The other files (`.bat`, `.sh`, `.py`) are used by the installers behind the scenes; you don't need to run them.
 
@@ -59,6 +60,18 @@ Apple, so macOS blocks it the first time:
 
 The zip contains "READ ME FIRST (Mac).txt" with these steps. S2Q is installed to `~/S2Q`.
 
+### Linux — `S2Q_linux.tar.gz`
+
+```bash
+tar -xzf S2Q_linux.tar.gz
+bash S2Q_linux/install.sh
+```
+
+It copies S2Q to `~/S2Q`, adds **S2Q** to the application menu (and the desktop), then does the same
+steps in the terminal (the CUDA build of PyTorch when an NVIDIA GPU is present). Start S2Q from the
+menu afterwards, or with `bash ~/S2Q/s2q.sh`. 64-bit x86-64 or ARM. If the window does not open, install
+the Qt system libraries, e.g. on Ubuntu / Debian: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
+
 ### From GitHub (Windows, macOS, Linux)
 
 `install_and_run.bat` (Windows) or `install_and_run.sh` (macOS / Linux) clone or update S2Q from
@@ -71,14 +84,14 @@ bash install_and_run.sh
 
 ### Building the installers
 
-After changing the code, rebuild both installers on Windows:
+After changing the code, rebuild the installers on Windows:
 
 ```
 python build_installer.py
 ```
 
-This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows) and
-`S2Q_mac.zip` (no Mac needed to build it). The setup scripts accept `S2Q_ENV_NAME`,
+This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows),
+`S2Q_mac.zip` and `S2Q_linux.tar.gz` (no Mac or Linux computer needed to build them). The setup scripts accept `S2Q_ENV_NAME`,
 `S2Q_CONDA_HOME` and `S2Q_NO_LAUNCH=1` for testing an install in a separate folder.
 
 ## Manual Install
@@ -175,9 +188,10 @@ S2Q/
 ├── install_and_run_local.bat     # Windows setup + launcher (installs conda if needed)
 ├── install_and_run_local.sh      # macOS / Linux setup + launcher
 ├── install_and_run.bat / .sh     # Clone / update from GitHub, then run the setup above
-├── build_installer.py            # Builds S2Q_Setup.exe and S2Q_mac.zip from the current code
+├── build_installer.py            # Builds S2Q_Setup.exe, S2Q_mac.zip and S2Q_linux.tar.gz
 ├── S2Q_Setup.exe                 # Windows installer
 ├── S2Q_mac.zip                   # macOS app (S2Q.app)
+├── S2Q_linux.tar.gz              # Linux installer (install.sh)
 ├── app_icon.ico
 ├── docs/
 │   └── user_guide.md             # How to use every page
@@ -214,7 +228,7 @@ S2Q/
     │   │   ├── correction.py
     │   │   ├── training.py
     │   │   ├── plotting.py
-    │   │   ├── plot_gallery.py   # "SRPlots" tab of the Plotting page
+    │   │   ├── plot_gallery.py   # the plots of the S2QPlotting page
     │   │   └── tools.py
     │   ├── dataset_viewer.py     # Viewer page
     │   ├── manual_correction.py  # Mask correction editor

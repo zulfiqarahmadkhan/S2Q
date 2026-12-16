@@ -69,17 +69,20 @@ def image_channels(path, plane=None) -> list:
     return [("Intensity", raw)]
 
 
-def load_image_normalised(path, max_side: int | None = None, plane=None) -> np.ndarray:
+def load_image_normalised(path, max_side: int | None = None, plane=None, stretch: bool = False) -> np.ndarray:
     """Read an image as float32 (H, W, C) in [0, 1], C = 1 or 3.
 
-    Each channel is stretched between its 0.5 and 99.5 percentiles so 8-bit,
-    16-bit and mostly-dark fluorescence images are all visible.
+    By default the original values are shown (scaled only by the pixel type's range, e.g.
+    0–255 for 8-bit). With *stretch* each channel is stretched between its 0.5 and 99.5
+    percentiles (auto contrast), which makes dim 16-bit fluorescence images visible.
     """
-    return normalise_image(read_raw(path, plane), max_side)
+    return normalise_image(read_raw(path, plane), max_side, stretch)
 
 
-def normalise_image(img: np.ndarray, max_side: int | None = None) -> np.ndarray:
+def normalise_image(img: np.ndarray, max_side: int | None = None, stretch: bool = False) -> np.ndarray:
     import cv2
+    from s2q.core.microscopy import value_range
+    top = value_range(img)                   # of the original pixel type, before any resizing
     if img.ndim == 2:
         img = img[:, :, np.newaxis]
     if img.shape[2] == 4:
@@ -93,6 +96,8 @@ def normalise_image(img: np.ndarray, max_side: int | None = None) -> np.ndarray:
         img = cv2.resize(img.astype(np.float32), size, interpolation=cv2.INTER_AREA)
         if img.ndim == 2:
             img = img[:, :, np.newaxis]
+    if not stretch:                          # original values: no enhancement
+        return np.clip(img.astype(np.float32) / top, 0, 1) if top > 0 else np.zeros(img.shape, np.float32)
     out = np.zeros(img.shape, dtype=np.float32)
     for c in range(img.shape[2]):
         ch = img[:, :, c].astype(np.float32)
@@ -127,8 +132,9 @@ def render_view(raw: np.ndarray, mode: str = "rgb", intensity: float = 1.0,
             for c in range(3):
                 if c != keep:
                     rgb[:, :, c] = 0
-    rgb = (rgb * intensity - 0.5) * contrast + 0.5 + brightness
-    return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+    if intensity != 1.0 or contrast != 1.0 or brightness != 0.0:
+        rgb = (rgb * intensity - 0.5) * contrast + 0.5 + brightness
+    return (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)       # rounded: 8-bit values stay exact
 
 
 def cell_outlines(mask: np.ndarray) -> np.ndarray:
@@ -735,7 +741,8 @@ class _CompareWindow(QWidget):
               ("cells", "Cells only (background removed)"), ("background", "Background only (cells removed)")]
 
     def __init__(self, parent):
-        super().__init__(parent, Qt.WindowType.Window)
+        from s2q.ui.line_profile import CHILD_WINDOW
+        super().__init__(parent, CHILD_WINDOW())
         self.setWindowTitle("Compare views")
         self.resize(1100, 820)
         from s2q.ui.line_profile import themed_window
@@ -815,6 +822,9 @@ class ManualCorrectionDialog(QDialog):
         self._base_visible = True           # layer 1: the opened image
         self._mask_visible = True           # layer 2: the mask being edited
         self._plane = None                 # microscopy files: series / time / channel / Z shown
+        self._comp_channels = None         # channels mixed in "All channels (colour)"; None = all
+        from s2q.ui.widgets import settings as _settings
+        self._auto_contrast = _settings().value("correction/auto_contrast", False, type=bool)
         self._minfo = None
         self._view_mode = "overlay"
         self._area: np.ndarray | None = None        # area of interest (bool), None = whole image
@@ -852,7 +862,8 @@ class ManualCorrectionDialog(QDialog):
             plane.z = min(plane.z, minfo.Z - 1)
             plane.c = min(plane.c, minfo.C - 1)
         orig = read_raw(image_path, plane)
-        raw = normalise_image(orig)
+        raw = self._composite_raw(image_path, plane, minfo) if self._use_composite(minfo, plane) \
+            else normalise_image(orig, stretch=self._auto_contrast)
         new_mask = not Path(mask_path).exists()
         mask = load_mask(mask_path, raw.shape)
         if mask.shape != raw.shape[:2]:
@@ -1078,10 +1089,29 @@ class ManualCorrectionDialog(QDialog):
             lbl.setStyleSheet(_muted_style())
             pl.addWidget(lbl, r, 0)
             pl.addWidget(w, r, 1)
+        self._show_ch_lbl = QLabel("Show")
+        self._show_ch_lbl.setStyleSheet(_muted_style())
+        self._show_ch_lbl.setToolTip("Channels mixed in the colour view, each in its own colour")
+        self._ch_ticks_w = QWidget()
+        self._ch_ticks_lay = QGridLayout(self._ch_ticks_w)
+        self._ch_ticks_lay.setContentsMargins(0, 0, 0, 0)
+        self._ch_ticks_lay.setHorizontalSpacing(8)
+        self._ch_ticks_lay.setVerticalSpacing(2)
+        self._ch_ticks: list = []
+        pl.addWidget(self._show_ch_lbl, 4, 0, Qt.AlignmentFlag.AlignTop)
+        pl.addWidget(self._ch_ticks_w, 4, 1)
         self._plane_hint = QLabel("Each series / time point / Z-plane has its own mask file.")
         self._plane_hint.setWordWrap(True)
         self._plane_hint.setStyleSheet(_muted_style())
-        pl.addWidget(self._plane_hint, 4, 0, 1, 2)
+        pl.addWidget(self._plane_hint, 5, 0, 1, 2)
+        from s2q.ui.widgets import settings as _st
+        self._carry_chk = QCheckBox("Carry the mask to new time points / Z-planes")
+        self._carry_chk.setToolTip("A time point or Z-plane without a mask of its own starts with a copy of the "
+                                   "mask you just left (then correct it there). Planes that already have a "
+                                   "saved mask open their own; another series always starts empty.")
+        self._carry_chk.setChecked(_st().value("correction/carry_mask", True, type=bool))
+        self._carry_chk.toggled.connect(lambda on: _st().setValue("correction/carry_mask", bool(on)))
+        pl.addWidget(self._carry_chk, 6, 0, 1, 2)
         self._scene_combo.currentIndexChanged.connect(lambda _: self._on_plane_ui())
         self._t_spin.valueChanged.connect(lambda _: self._on_plane_ui())
         self._z_spin.valueChanged.connect(lambda _: self._on_plane_ui())
@@ -1169,6 +1199,14 @@ class ManualCorrectionDialog(QDialog):
                                                       self._on_brightness)
         self._contrast_slider, _ = self._slider_row(cl, "Contrast", 20, 300, 100, lambda v: f"{v}%",
                                                     self._on_contrast)
+        self._auto_chk = QCheckBox("Auto contrast (stretch each channel)")
+        self._auto_chk.setToolTip("Off (default): the original image, no enhancement — values shown by the "
+                                  "pixel type's range (8-bit 0–255; 16-bit by its bit depth, e.g. 0–4095).\n"
+                                  "On: each channel stretched between its 0.5 and 99.5 percentiles, so dim "
+                                  "fluorescence becomes visible. Only the display changes, never the measurements.")
+        self._auto_chk.setChecked(self._auto_contrast)
+        self._auto_chk.toggled.connect(self._on_auto_contrast)
+        cl.addWidget(self._auto_chk)
         reset_btn = QPushButton("Reset colour")
         reset_btn.setProperty("variant", "small")
         reset_btn.clicked.connect(self._reset_colour)
@@ -2005,6 +2043,22 @@ class ManualCorrectionDialog(QDialog):
         self._contrast = v / 100.0
         self._redraw()
 
+    def _on_auto_contrast(self, on: bool):
+        from s2q.ui.widgets import settings
+        self._auto_contrast = bool(on)
+        settings().setValue("correction/auto_contrast", self._auto_contrast)
+        for lay in self._layers:             # image layers follow the same display
+            if lay.kind == "image" and lay.path:
+                try:
+                    lay.data0 = load_image_normalised(lay.path, plane=lay.plane,
+                                                      stretch=self._auto_contrast).mean(axis=2)
+                    lay.data = shift_array(lay.data0, *lay.offset) if lay.offset != (0, 0) else lay.data0
+                except Exception:
+                    pass
+        self._reload_plane_picture(self._plane)
+        self._status("Auto contrast on: each channel stretched (display only)." if on
+                     else "Original image shown (no enhancement).", "Success")
+
     def _reset_colour(self):
         self._intensity_slider.setValue(100)
         self._brightness_slider.setValue(0)
@@ -2384,8 +2438,8 @@ class ManualCorrectionDialog(QDialog):
     def _add_layer_from_file(self, path: str, kind: str, plane=None, name: str | None = None,
                              visible: bool = True, image_path: str | None = None) -> bool:
         try:
-            data = (load_image_normalised(path, plane=plane).mean(axis=2) if kind == "image"
-                    else load_mask(path))
+            data = (load_image_normalised(path, plane=plane, stretch=self._auto_contrast).mean(axis=2)
+                    if kind == "image" else load_mask(path))
         except Exception as e:
             self._status(f"Cannot read {Path(path).name}: {e}", "Error")
             return False
@@ -2592,6 +2646,93 @@ class ManualCorrectionDialog(QDialog):
         self._c_combo.setEnabled(inf.C > 1)
         for w in (self._scene_combo, self._t_spin, self._z_spin, self._c_combo):
             w.blockSignals(False)
+        self._sync_channel_ticks()
+
+    # ── colour view of all channels ───────────────────────────────────────
+
+    @staticmethod
+    def _use_composite(minfo, plane) -> bool:
+        return minfo is not None and minfo.C > 1 and plane is not None and plane.c < 0
+
+    def _channel_colours(self, path, plane, minfo) -> list:
+        """Colour of each channel: from the names, or for channels saved as colour pictures,
+        their own colour."""
+        from copy import copy
+        from s2q.core import microscopy as M
+        if minfo.rgb:
+            key = (str(path), minfo.C)
+            if getattr(self, "_rgb_colours_key", None) != key:
+                cols = []
+                for c in range(minfo.C):
+                    p = copy(plane)
+                    p.c = c
+                    cols.append(M.colour_of(M.read_plane(path, p)))
+                self._rgb_colours_key, self._rgb_colours = key, cols
+            return self._rgb_colours
+        return M.channel_colours(minfo.C, minfo.channel_names)
+
+    def _composite_raw(self, path, plane, minfo) -> np.ndarray:
+        """All channels of the plane (or the ticked ones), each in its own colour."""
+        from s2q.core import microscopy as M
+        arrays = [a for _, a in M.read_channels(path, plane)]
+        chosen = self._comp_channels
+        if chosen is not None:
+            chosen = {c for c in chosen if c < len(arrays)}
+        return M.composite(arrays, self._channel_colours(path, plane, minfo), chosen,
+                           stretch=self._auto_contrast)
+
+    def _sync_channel_ticks(self):
+        from PyQt6.QtGui import QIcon, QPixmap, QColor
+        from s2q.core import microscopy as M
+        inf = self._minfo
+        show = self._use_composite(inf, self._plane)
+        self._show_ch_lbl.setVisible(show)
+        self._ch_ticks_w.setVisible(show)
+        if not show:
+            return
+        names = inf.channel_names or [f"Channel {i + 1}" for i in range(inf.C)]
+        key = (inf.C, tuple(names))
+        if getattr(self, "_ch_ticks_key", None) != key:
+            self._ch_ticks_key = key
+            for cb in self._ch_ticks:
+                cb.deleteLater()
+            self._ch_ticks = []
+            for i, col in enumerate(self._channel_colours(self._img_path, self._plane, inf)):
+                cb = QCheckBox(str(i + 1))
+                pm = QPixmap(12, 12)
+                pm.fill(QColor(*[int(v * 255) for v in col]))
+                cb.setIcon(QIcon(pm))
+                cb.toggled.connect(self._on_channel_ticks)
+                self._ch_ticks_lay.addWidget(cb, i // 4, i % 4)
+                self._ch_ticks.append(cb)
+            if self._comp_channels is not None and max(self._comp_channels, default=-1) >= inf.C:
+                self._comp_channels = None
+        for i, cb in enumerate(self._ch_ticks):
+            cb.blockSignals(True)
+            cb.setChecked(self._comp_channels is None or i in self._comp_channels)
+            cb.setToolTip(names[i] if i < len(names) else f"Channel {i + 1}")
+            cb.blockSignals(False)
+
+    def _on_channel_ticks(self, _=None):
+        ticked = {i for i, cb in enumerate(self._ch_ticks) if cb.isChecked()}
+        self._comp_channels = None if len(ticked) == len(self._ch_ticks) else ticked
+        if self._minfo is not None and self._plane is not None:
+            self._reload_plane_picture(self._plane)
+
+    def _reload_plane_picture(self, plane):
+        """Show another channel view of the same plane; the mask and edits stay."""
+        orig = read_raw(self._img_path, plane)
+        self._plane, self._raw_orig = plane, orig
+        self._raw_img = (self._composite_raw(self._img_path, plane, self._minfo)
+                         if self._use_composite(self._minfo, plane)
+                         else normalise_image(orig, stretch=self._auto_contrast))
+        self._intensity_map = self._raw_img.mean(axis=2)
+        self._raw_gray = (orig[..., :3].mean(axis=-1) if orig.ndim == 3 else orig).astype(np.float32)
+        self._n_channels = self._raw_img.shape[2]
+        self._is_gray = self._n_channels == 1
+        self._apply_pair_to_ui()
+        self._refresh_display()
+        self._canvas.refresh()
 
     def _on_plane_ui(self):
         from s2q.core import microscopy as M
@@ -2599,18 +2740,12 @@ class ManualCorrectionDialog(QDialog):
             return
         new = M.Plane(scene=max(0, self._scene_combo.currentIndex()), t=self._t_spin.value() - 1,
                       z=self._z_spin.value() - 1, c=self._c_combo.currentData() if self._c_combo.count() else -1)
-        new_mask = self._mask_path.parent / M.mask_name(self._img_path, self._minfo, new)
+        new_mask = M.mask_for_plane(self._mask_path.parent, self._img_path, self._minfo, new)
         if new_mask == self._mask_path:
             # only the channel (or nothing that changes the mask) changed: reload the picture, keep the mask
-            orig = read_raw(self._img_path, new)
-            self._plane, self._raw_orig = new, orig
-            self._raw_img = normalise_image(orig)
-            self._intensity_map = self._raw_img.mean(axis=2)
-            self._raw_gray = (orig[..., :3].mean(axis=-1) if orig.ndim == 3 else orig).astype(np.float32)
-            self._n_channels = self._raw_img.shape[2]
-            self._is_gray = self._n_channels == 1
-            self._apply_pair_to_ui()
+            self._reload_plane_picture(new)
             return
+        old_plane, old_mask = self._plane, self._mask.copy()
         if self._dirty:
             if self._autosave_chk.isChecked():
                 if not self._save():
@@ -2619,15 +2754,27 @@ class ManualCorrectionDialog(QDialog):
             elif not self._confirm_discard():
                 self._sync_plane_ui()
                 return
+            old_mask = self._mask.copy()       # as saved (or as it was, when the edits were discarded)
         try:
             self._load_pair(str(new_mask), str(self._img_path), new)
         except Exception as e:
             self._status(f"Cannot open that plane: {e}", "Error")
             self._sync_plane_ui()
             return
+        carried = False
+        if (self._new_mask and self._carry_chk.isChecked() and old_plane is not None
+                and old_plane.scene == new.scene and old_mask.shape == self._mask.shape and old_mask.any()):
+            self._mask = old_mask.astype(self._mask.dtype, copy=True)   # start from the cells of the last plane
+            self._dirty = carried = True
         self._apply_pair_to_ui()
-        self._status(f"Time point {new.t + 1}: {new_mask.name}" + ("  (new mask)" if self._new_mask else ""),
-                     "Pending")
+        where = (f"Time point {new.t + 1}" + (f", Z {new.z + 1}" if new.z >= 0 and self._minfo.Z > 1 else ""))
+        if carried:
+            n = len(np.unique(self._mask)) - 1
+            src = f"time point {old_plane.t + 1}" + (f", Z {old_plane.z + 1}" if old_plane.z >= 0 and self._minfo.Z > 1 else "")
+            self._status(f"{where}: no mask yet — {n} cell(s) copied from {src}. Correct them, then save "
+                         f"({new_mask.name}).", "Pending")
+        else:
+            self._status(f"{where}: {new_mask.name}" + ("  (new mask)" if self._new_mask else ""), "Pending")
 
     def _on_opacity(self, v: int):
         self._canvas.opacity = v / 100.0

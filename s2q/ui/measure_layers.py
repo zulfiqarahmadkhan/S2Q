@@ -37,7 +37,8 @@ class MeasureOnImagesWindow(QWidget):
 
     def __init__(self, parent, masks: list, images: list, default_path: Path, info: dict | None = None,
                  pixel_size: float | None = None):
-        super().__init__(parent, Qt.WindowType.Window)
+        from s2q.ui.line_profile import CHILD_WINDOW
+        super().__init__(parent, CHILD_WINDOW())
         self.setWindowTitle("Measure a mask on other images")
         self.resize(1000, 720)
         themed_window(self)

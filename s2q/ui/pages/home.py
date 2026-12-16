@@ -19,8 +19,8 @@ ACTIONS = [
      "Fine-tune Cellpose (GPU) or train StarDist on your own labelled images."),
     ("viewer", "🖼", "View a dataset",
      "Browse a folder of images and masks with thumbnails and a zoomable preview."),
-    ("plotting", "📊", "Plot results",
-     "Compare groups of cells, or make any of 126 plot types (SRPlots)."),
+    ("plotting", "📊", "S2QPlotting",
+     "Make any of 126 plot types from your results or any table."),
     ("tools", "🛠", "Tools",
      "Image enhancer (denoise, contrast, background), Cellpose GUI, checks."),
 ]

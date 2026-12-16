@@ -35,7 +35,7 @@ NAV_ITEMS = [
     ("correction",   "Correction",   "🖊"),
     ("training",     "Training",     "🧠"),
     ("viewer",       "Viewer",       "🖼"),
-    ("plotting",     "Plotting",     "📊"),
+    ("plotting",     "S2QPlotting",  "📊"),
     ("tools",        "Tools",        "🛠"),
 ]
 PAGE_KEYS = [k for k, _, _ in NAV_ITEMS]

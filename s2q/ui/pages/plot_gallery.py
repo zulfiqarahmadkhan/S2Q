@@ -7,7 +7,7 @@ from pathlib import Path
 from PyQt6.QtCore import QThread, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSpinBox,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -40,6 +40,42 @@ def read_table(path: str, sheet: str | None = None):
     return pd.read_csv(p, sep=None, engine="python")
 
 
+class _MultiField(QWidget):
+    """Several small boxes in one option (axis range min / max / step, data rows from / to);
+    ``text()`` gives their values joined by ';' like a single text option."""
+
+    def __init__(self, labels, placeholders, tips, on_change, default=""):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.edits = []
+        vals = (str(default or "").split(";") + [""] * len(labels))[:len(labels)]
+        for lab, ph, tip, v in zip(labels, placeholders, tips, vals):
+            if lab:
+                l = QLabel(lab)
+                l.setObjectName("Hint")
+                lay.addWidget(l)
+            e = QLineEdit(v.strip())
+            e.setPlaceholderText(ph)
+            e.setToolTip(tip)
+            e.setClearButtonEnabled(False)
+            e.setMinimumWidth(48)
+            e.editingFinished.connect(on_change)
+            lay.addWidget(e, 1)
+            self.edits.append(e)
+        self.extra = lay
+
+    def text(self) -> str:
+        vals = [e.text().strip() for e in self.edits]
+        return "" if not any(vals) else "; ".join(vals)
+
+    def setText(self, text: str):
+        vals = (str(text or "").split(";") + [""] * len(self.edits))[:len(self.edits)]
+        for e, v in zip(self.edits, vals):
+            e.setText(v.strip())
+
+
 class PlotEditor(QWidget):
     """One plot type: data, columns, options, preview and saving. ``back`` returns to the cards."""
     back = pyqtSignal()
@@ -52,6 +88,10 @@ class PlotEditor(QWidget):
         self._example = None
         self._role_widgets: dict = {}
         self._opt_widgets: dict = {}
+        self._recolor: dict = {}          # the plot's own colour (hex) → the user's colour
+        self._plot_colours: list = []     # colours of the last drawn plot (before the user's changes)
+        self._plot_ticks: dict = {"x": [], "y": []}
+        self._swatch_box = None
         self._canvas = None
         self._redraw_timer = QTimer(self)
         self._redraw_timer.setSingleShot(True)
@@ -184,9 +224,157 @@ class PlotEditor(QWidget):
         rl.addWidget(card(pl), 1)
         rl.addWidget(data_card)
         rl.addLayout(co)
+        rl.addWidget(self._build_stats_card())
         remember_text(self.file_edit, "gallery/file")
         if self.file_edit.text().strip():
             QTimer.singleShot(0, lambda: self._load(self.file_edit.text().strip(), quiet=True))
+
+    # ── statistics ────────────────────────────────────────────────────────
+    def _build_stats_card(self):
+        from PyQt6.QtGui import QFont
+        from PyQt6.QtWidgets import QPlainTextEdit
+        from s2q.core.gallery import analysis as A
+        self._A = A
+        sl = QVBoxLayout()
+        sl.addLayout(section_header("Statistics", "The tests that fit this plot's data. Auto checks normality "
+                                                  "(Shapiro-Wilk) and equal variances (Brown-Forsythe) and picks "
+                                                  "a parametric or non-parametric test."))
+        g = QGridLayout()
+        g.setHorizontalSpacing(10)
+        self.stat_kind_lbl = QLabel("")
+        self.stat_kind_lbl.setObjectName("Hint")
+        g.addWidget(self.stat_kind_lbl, 0, 0, 1, 4)
+        self.stat_method = _combo()
+        self.stat_method.setToolTip("Analysis. Paired tests need the same subjects in every group "
+                                    "(a subject column, or rows in the same order).")
+        self.stat_posthoc = _combo()
+        self.stat_posthoc.addItems(A.POSTHOC)
+        self.stat_posthoc.setToolTip("Pairwise comparisons after a test of 3 or more groups. Auto: Tukey after "
+                                     "ANOVA, Games-Howell after Welch ANOVA, Dunn (Holm) after Kruskal-Wallis, "
+                                     "Holm-adjusted paired tests after repeated measures / Friedman.")
+        self.stat_alpha = QDoubleSpinBox()
+        self.stat_alpha.setDecimals(3)
+        self.stat_alpha.setRange(0.001, 0.2)
+        self.stat_alpha.setSingleStep(0.01)
+        self.stat_alpha.setValue(0.05)
+        self.stat_show = _combo()
+        self.stat_show.addItems(A.SHOW)
+        self.stat_show.setToolTip("Write the result on the plot (and the saved figure): the summary line, and "
+                                  "brackets for the significant pairs when the groups are on an axis.")
+        self.stat_mu = QDoubleSpinBox()
+        self.stat_mu.setDecimals(4)
+        self.stat_mu.setRange(-1e9, 1e9)
+        self.stat_mu.setToolTip("Hypothetical value for one-sample tests")
+        for r, (lab, w) in enumerate([("Test", self.stat_method), ("Post hoc", self.stat_posthoc),
+                                      ("Significance level α", self.stat_alpha), ("Show on plot", self.stat_show),
+                                      ("Hypothetical value", self.stat_mu)]):
+            rr, cc = divmod(r, 2)
+            g.addWidget(QLabel(lab), rr + 1, cc * 2)
+            g.addWidget(w, rr + 1, cc * 2 + 1)
+        self._mu_widgets = (g.itemAtPosition(3, 0).widget(), self.stat_mu)
+        for w in (self.stat_method, self.stat_posthoc, self.stat_show):
+            w.currentTextChanged.connect(self._on_stat_changed)
+        for w in (self.stat_alpha, self.stat_mu):
+            w.valueChanged.connect(self._on_stat_changed)
+        sl.addLayout(g)
+        self.stat_out = QPlainTextEdit()
+        self.stat_out.setReadOnly(True)
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.StyleHint.Monospace)
+        f.setPointSize(9)
+        self.stat_out.setFont(f)
+        self.stat_out.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.stat_out.setMinimumHeight(230)
+        self.stat_out.setPlaceholderText("Results appear here when the plot is drawn.")
+        sl.addWidget(self.stat_out)
+        br = QHBoxLayout()
+        copy_btn = QPushButton("Copy results")
+        copy_btn.clicked.connect(self._copy_stats)
+        exp_btn = QPushButton("Export results…")
+        exp_btn.setToolTip("Save the result tables (CSV or Excel)")
+        exp_btn.clicked.connect(self._export_stats)
+        br.addWidget(copy_btn)
+        br.addWidget(exp_btn)
+        br.addStretch(1)
+        sl.addLayout(br)
+        self._stat_result = None
+        return card(sl)
+
+    def _sync_stat_methods(self):
+        A = self._A
+        if self._spec is None:
+            return
+        cols = self.columns() if self._role_widgets else None
+        items = A.methods(self._spec, cols)
+        kind = A.kind(self._spec, cols)
+        cur = self.stat_method.currentText()
+        self.stat_method.blockSignals(True)
+        self.stat_method.clear()
+        self.stat_method.addItems(items)
+        self.stat_method.setCurrentText(cur if cur in items else (items[1] if len(items) > 1 else items[0]))
+        self.stat_method.blockSignals(False)
+        self.stat_method.setEnabled(len(items) > 1)
+        self.stat_kind_lbl.setText(f"This plot shows {A.KIND_TEXT[kind]}." if kind else
+                                   "No statistical test applies to this plot (it shows results or structure "
+                                   "rather than samples to compare).")
+        single = kind == "single"
+        for w in self._mu_widgets:
+            w.setVisible(single)
+        self._sync_posthoc_enabled()
+
+    def _sync_posthoc_enabled(self):
+        A = self._A
+        kind = A.kind(self._spec, self.columns() if self._role_widgets else None) if self._spec else None
+        self.stat_posthoc.setEnabled(kind in ("groups", "single_groups", "paired_long", "columns", "two_factors",
+                                              "xy_series"))
+
+    def _on_stat_changed(self, *_):
+        self._sync_posthoc_enabled()
+        self._schedule() if self.auto_chk.isChecked() else None
+
+    def _stat_options(self) -> dict:
+        return {"stat_method": self.stat_method.currentText() or self._A.NONE,
+                "stat_posthoc": self.stat_posthoc.currentText() or "Auto",
+                "stat_alpha": self.stat_alpha.value(), "stat_show": self.stat_show.currentText() or "None",
+                "stat_mu": self.stat_mu.value()}
+
+    def _show_stats(self, res):
+        self._stat_result = res
+        if res is None:
+            self.stat_out.setPlainText("" if self.stat_method.currentText() == self._A.NONE else
+                                       "No statistical test applies to this plot.")
+            return
+        head = f"{self._spec.name} — {res.method}\n\n" if self._spec else ""
+        self.stat_out.setPlainText(head + res.text())
+
+    def _copy_stats(self):
+        QApplication.clipboard().setText(self.stat_out.toPlainText())
+        self._message("Results copied.")
+
+    def _export_stats(self):
+        res = self._stat_result
+        if res is None or res.error:
+            self._message("No results to export.", error=True)
+            return
+        start = str(Path(settings().value("gallery/save_dir", "", type=str) or Path.home())
+                    / f"{self._spec.id}_statistics.csv")
+        path, flt = QFileDialog.getSaveFileName(self, "Export results", start, "CSV (*.csv);;Excel (*.xlsx)")
+        if not path:
+            return
+        try:
+            rows = [[self._spec.name, res.method], []] + res.rows_for_csv()
+            if path.lower().endswith(".xlsx"):
+                import pandas as pd
+                width = max(len(r) for r in rows)
+                pd.DataFrame([list(r) + [""] * (width - len(r)) for r in rows]).to_excel(
+                    path, index=False, header=False)
+            else:
+                import csv
+                with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                    csv.writer(fh).writerows(rows)
+            self._message(f"Results saved: {path}")
+        except Exception as e:
+            show_error(self, "Export failed", "The results could not be saved.", str(e))
 
     def eventFilter(self, obj, event):
         from PyQt6.QtCore import QEvent
@@ -211,6 +399,8 @@ class PlotEditor(QWidget):
             sp.blockSignals(True)
             sp.setValue(v)
             sp.blockSignals(False)
+        self._recolor = {}
+        self._plot_colours = []
         self._build_opts()
         self._refresh_data()
 
@@ -294,6 +484,7 @@ class PlotEditor(QWidget):
             for k, v in enumerate(row):
                 self.table.setItem(r, k, QTableWidgetItem("" if v is None else str(v)))
         self._build_roles()
+        self._sync_stat_methods()
         self.draw()
 
     # ── column pickers + options ──────────────────────────────────────────
@@ -338,6 +529,7 @@ class PlotEditor(QWidget):
                 elif role.optional:
                     w.setCurrentText(_NONE)
                 w.currentTextChanged.connect(self._schedule)
+                w.currentTextChanged.connect(lambda _: self._sync_stat_methods())
             w.setToolTip(role.hint or role.label)
             name_lbl = QLabel(label)
             name_lbl.setWordWrap(True)
@@ -366,7 +558,8 @@ class PlotEditor(QWidget):
         self._opt_widgets = {}
         common = [o for o in self.G.COMMON_OPTS if spec.axis_labels or o.key not in ("xlabel", "ylabel")]
         from dataclasses import replace
-        for i, o in enumerate(spec.opts + common):
+        normal = [o for o in spec.opts + common if o.type != "recolor"]
+        for i, o in enumerate(normal):
             if o.key in spec.defaults:                  # this plot starts the common option elsewhere
                 o = replace(o, default=spec.defaults[o.key])
             w = self._opt_widget(o)
@@ -379,8 +572,41 @@ class PlotEditor(QWidget):
             lbl.setMinimumWidth(60)
             r, c = divmod(i, 2)
             self.opts_grid.addWidget(lbl, r, c * 2)
-            self.opts_grid.addWidget(w, r, c * 2 + 1)
+            if o.type == "range":
+                cur = QPushButton("Current")
+                cur.setProperty("variant", "small")
+                cur.setToolTip("Fill in the plot's present range, to edit it")
+                cur.clicked.connect(lambda _, ww=w, k=o.key[0]: self._fill_range(ww, k))
+                w.extra.addWidget(cur)
+                self.opts_grid.addWidget(w, r, c * 2 + 1)
+            elif o.type == "ticks":
+                holder = QWidget()
+                hl = QHBoxLayout(holder)
+                hl.setContentsMargins(0, 0, 0, 0)
+                hl.setSpacing(4)
+                hl.addWidget(w, 1)
+                cur = QPushButton("Current")
+                cur.setProperty("variant", "small")
+                cur.setToolTip("Fill in the plot's present tick labels, to edit them")
+                which = "x" if o.key == "xticks" else "y"
+                cur.clicked.connect(lambda _, ww=w, k=which: self._fill_ticks(ww, k))
+                hl.addWidget(cur)
+                self.opts_grid.addWidget(holder, r, c * 2 + 1)
+            else:
+                self.opts_grid.addWidget(w, r, c * 2 + 1)
             self._opt_widgets[o.key] = (o, w)
+        # the plot's colours: one swatch per colour it uses (click to change)
+        row = (len(normal) + 1) // 2
+        lbl = QLabel("Plot colours")
+        lbl.setToolTip("Every colour the plot uses. Click one to change it (all bars / points / lines "
+                       "of that colour change). Works for every plot type.")
+        self.opts_grid.addWidget(lbl, row, 0, Qt.AlignmentFlag.AlignTop)
+        box = QWidget()
+        self._swatch_box = QGridLayout(box)
+        self._swatch_box.setContentsMargins(0, 0, 0, 0)
+        self._swatch_box.setSpacing(4)
+        self.opts_grid.addWidget(box, row, 1, 1, 3)
+        self._refresh_swatches()
 
     def _opt_widget(self, o):
         if o.type == "bool":
@@ -405,10 +631,98 @@ class PlotEditor(QWidget):
             w.setSingleStep(float(o.step))
             w.setValue(float(o.default))
             w.valueChanged.connect(self._schedule)
+        elif o.type == "range":
+            ax = o.key[0].upper()
+            w = _MultiField(["", "–", "step"], ["auto", "auto", "auto"],
+                            [f"Lowest value of the {ax} axis (empty = the plot's own)",
+                             f"Highest value of the {ax} axis (empty = the plot's own)",
+                             f"Distance between {ax} ticks, e.g. 10 for 0, 10, 20 … (empty = automatic)"],
+                            self._schedule, o.default)
+        elif o.type == "rows":
+            w = _MultiField(["", "to"], ["first", "last"],
+                            ["First table row to plot (row numbers as in the data preview; empty = the first)",
+                             "Last table row to plot (included; empty = the last)"],
+                            self._schedule, o.default)
+        elif o.type == "ticks":
+            w = QLineEdit(str(o.default))
+            w.setClearButtonEnabled(True)
+            w.setPlaceholderText("label 1; label 2; …  (empty = the plot's own)")
+            w.setToolTip("Your own tick labels in order, separated by ';'. Leave an entry empty to keep "
+                         "that tick's own label (e.g. ';;New' changes only the third). "
+                         "“Current” fills in the present labels.")
+            w.editingFinished.connect(self._schedule)
         else:                                    # str / color
             w = QLineEdit(str(o.default))
             w.editingFinished.connect(self._schedule)
         return w
+
+    # ── tick labels / plot colours ────────────────────────────────────────
+    def _fill_range(self, w, which: str):
+        lim = (getattr(self, "_plot_limits", None) or {}).get(which)
+        if not lim:
+            self._message(f"This plot has no {which.upper()} axis range to edit.")
+            return
+        lo, hi = lim
+        w.setText(f"{lo:.6g}; {hi:.6g}; {w.edits[2].text().strip()}")
+        w.edits[0].setFocus()
+
+    def _fill_ticks(self, w, which: str):
+        texts = self._plot_ticks.get(which) or []
+        if not texts:
+            self._message(f"This plot has no {which.upper()} tick labels to edit.")
+            return
+        w.setText("; ".join(texts))
+        w.setFocus()
+
+    def _refresh_swatches(self):
+        lay = self._swatch_box
+        if lay is None:
+            return
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()
+                it.widget().deleteLater()
+        cols = self._plot_colours
+        if not cols:
+            note = QLabel("Draw the plot to see its colours.")
+            note.setObjectName("Hint")
+            lay.addWidget(note, 0, 0, 1, 8)
+            return
+        for i, c in enumerate(cols):
+            shown = self._recolor.get(c, c)
+            b = QPushButton()
+            b.setFixedSize(28, 22)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            edge = "#1b7fc4" if c in self._recolor else "#9aa0a6"
+            b.setStyleSheet(f"QPushButton {{ background: {shown}; border: 2px solid {edge}; border-radius: 4px; }}")
+            b.setToolTip(f"{shown}" + (f"  (was {c})" if c in self._recolor else "") + " — click to change")
+            b.clicked.connect(lambda _, cc=c: self._pick_colour(cc))
+            lay.addWidget(b, i // 10, i % 10)
+        reset = QPushButton("Reset colours")
+        reset.setProperty("variant", "small")
+        reset.setEnabled(bool(self._recolor))
+        reset.clicked.connect(self._reset_colours)
+        lay.addWidget(reset, (len(cols) - 1) // 10 + 1, 0, 1, 4)
+
+    def _pick_colour(self, original: str):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(QColor(self._recolor.get(original, original)), self, "Plot colour")
+        if not c.isValid():
+            return
+        new = c.name().lower()
+        if new == original:
+            self._recolor.pop(original, None)
+        else:
+            self._recolor[original] = new
+        self._refresh_swatches()
+        self.draw()
+
+    def _reset_colours(self):
+        self._recolor = {}
+        self._refresh_swatches()
+        self.draw()
 
     def options(self) -> dict:
         out = {}
@@ -421,6 +735,9 @@ class PlotEditor(QWidget):
                 out[key] = w.value()
             else:
                 out[key] = w.text()
+        out["recolor"] = dict(self._recolor)
+        if hasattr(self, "stat_method"):
+            out.update(self._stat_options())
         return out
 
     # ── drawing / saving ──────────────────────────────────────────────────
@@ -456,6 +773,13 @@ class PlotEditor(QWidget):
             self.canvas_holder.removeWidget(self._canvas)
             self._canvas.hide()
             self._canvas.deleteLater()
+        self._show_stats(getattr(fig, "s2q_stats", None))
+        self._plot_limits = dict(getattr(fig, "s2q_limits", {}) or {})
+        new_cols = list(getattr(fig, "s2q_colours", []) or [])
+        self._plot_ticks = dict(getattr(fig, "s2q_ticks", {}) or {"x": [], "y": []})
+        if new_cols != self._plot_colours:
+            self._plot_colours = new_cols
+            self._refresh_swatches()
         self._canvas = FigureCanvasQTAgg(fig)
         self._canvas.setFixedSize(int(w_in * dpi), int(h_in * dpi))
         self.canvas_holder.addWidget(self._canvas, 0, Qt.AlignmentFlag.AlignCenter)
