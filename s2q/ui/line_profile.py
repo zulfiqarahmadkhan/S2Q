@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
+    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMenu, QMessageBox,
     QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
+
+_COLOURS_KEY = "line_profile/colours"     # settings key: {channel name: "#rrggbb"} chosen by the user
 
 # channel colours: named RGB channels get their own colour, others follow this list
 _PALETTE = ["#e5484d", "#30a46c", "#3b82f6", "#d946ef", "#06b6d4", "#f59e0b", "#64748b", "#111111"]
@@ -57,7 +61,7 @@ class LineProfileWindow(QWidget):
         self._result = None
         self._source = ""
         self._colours: dict[str, str] = {}
-        self._user_colours: dict[str, str] = {}   # channel name → the colour the user picked
+        self._user_colours: dict[str, str] = self._load_custom_colours()   # channel → colour picked (remembered)
         self._layer_checks: dict[str, QCheckBox] = {}
         self._aliases: dict[str, str] = {}     # channel name → the name the user typed
 
@@ -151,6 +155,8 @@ class LineProfileWindow(QWidget):
         row2.addWidget(self.follow_chk)
         root.addLayout(row2)
         self._chan_checks: dict[str, QCheckBox] = {}
+        self._chan_swatches: dict[str, QPushButton] = {}
+        self._chan_items: dict[str, QWidget] = {}       # tick box + colour button of one channel
 
         self.fig = Figure(facecolor="white", layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.fig)
@@ -288,17 +294,51 @@ class LineProfileWindow(QWidget):
         name = it.data(Qt.ItemDataRole.UserRole) if it is not None else None
         if name is None:
             return
-        picked = QColorDialog.getColor(QColor(self._colours.get(name, "#888888")), self,
-                                       f"Colour of {self.display_name(name)}")
+        self._pick_colour(name)
+
+    def _pick_colour(self, name: str):
+        """Colour dialog for one channel's curve."""
+        picked = QColorDialog.getColor(QColor(self._colours.get(name, channel_colour(name, 0))), self,
+                                       f"Colour of “{self.display_name(name)}”")
         if picked.isValid():
             self.set_channel_colour(name, picked.name())
 
+    @staticmethod
+    def _load_custom_colours() -> dict:
+        try:
+            from s2q.ui.widgets import settings
+            data = json.loads(settings().value(_COLOURS_KEY, "{}", type=str) or "{}")
+            return {str(k): str(v) for k, v in data.items() if QColor(str(v)).isValid()}
+        except Exception:
+            return {}
+
+    def _save_custom_colours(self):
+        try:
+            from s2q.ui.widgets import settings
+            settings().setValue(_COLOURS_KEY, json.dumps(self._user_colours))
+        except Exception:
+            pass
+
+    def _swatch_menu(self, name: str, pos):
+        btn = self._chan_swatches.get(name)
+        if btn is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Choose colour…", lambda: self._pick_colour(name))
+        reset = menu.addAction("Reset to default colour", lambda: self.set_channel_colour(name, None))
+        reset.setEnabled(name in self._user_colours)
+        reset_all = menu.addAction("Reset all channel colours", self.reset_colours)
+        reset_all.setEnabled(bool(self._user_colours))
+        menu.exec(btn.mapToGlobal(pos))
+
     def set_channel_colour(self, name: str, colour: str | None):
-        """Give channel *name* its own colour (None = back to the default). Kept for new lines / time points."""
+        """Give channel *name* its own colour (None = back to the default). Kept for new lines / time points
+        and remembered between sessions (by channel name)."""
         if colour:
-            self._user_colours[name] = colour
+            self._user_colours[name] = QColor(colour).name()
         else:
             self._user_colours.pop(name, None)
+        self._save_custom_colours()
         if self._result is not None:
             self._colours = self._channel_colours(self._result["channels"])
             for row in range(self.table.rowCount()):
@@ -368,27 +408,46 @@ class LineProfileWindow(QWidget):
         return [k for k, cb in self._layer_checks.items() if cb.isChecked()]
 
     def _sync_channel_checks(self, names: list[str]):
-        """One tick box per channel; ticks are kept when the line or the time point changes."""
+        """One tick box and colour button per channel; ticks are kept when the line or the time point changes."""
         if list(self._chan_checks) == names:
-            for i, (name, cb) in enumerate(self._chan_checks.items()):
-                cb.setStyleSheet(f"QCheckBox {{ color: {self._colours.get(name, channel_colour(name, i))}; "
-                                 f"font-weight: 600; }}")
+            self._style_channel_items()
             return
         old = {k: cb.isChecked() for k, cb in self._chan_checks.items()}
-        for cb in self._chan_checks.values():
-            self._chan_box.removeWidget(cb)
-            cb.deleteLater()
-        self._chan_checks = {}
-        for i, name in enumerate(names):
+        for item in self._chan_items.values():
+            self._chan_box.removeWidget(item)
+            item.deleteLater()
+        self._chan_checks, self._chan_swatches, self._chan_items = {}, {}, {}
+        for name in names:
+            item = QWidget()
+            lay = QHBoxLayout(item)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(4)
             cb = QCheckBox(self.display_name(name))
             cb.setToolTip(f"{name} — rename it in the table below (double-click the name)")
             cb.setChecked(old.get(name, True))
             cb.toggled.connect(lambda _: self._draw())
-            self._chan_box.addWidget(cb)
-            self._chan_checks[name] = cb
-        for i, (name, cb) in enumerate(self._chan_checks.items()):
-            cb.setStyleSheet(f"QCheckBox {{ color: {self._colours.get(name, channel_colour(name, i))}; "
-                             f"font-weight: 600; }}")
+            sw = QPushButton()
+            sw.setFixedSize(18, 18)
+            sw.setCursor(Qt.CursorShape.PointingHandCursor)
+            sw.setToolTip("Colour of this channel's line: click to choose, right-click to reset")
+            sw.clicked.connect(lambda _=False, n=name: self._pick_colour(n))
+            sw.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sw.customContextMenuRequested.connect(lambda pos, n=name: self._swatch_menu(n, pos))
+            lay.addWidget(cb)
+            lay.addWidget(sw)
+            self._chan_box.addWidget(item)
+            self._chan_checks[name], self._chan_swatches[name], self._chan_items[name] = cb, sw, item
+        self._style_channel_items()
+
+    def _style_channel_items(self):
+        """Tick-box text and colour button in the colour of the channel's line."""
+        for i, name in enumerate(self._chan_checks):
+            col = self._colours.get(name, channel_colour(name, i))
+            self._chan_checks[name].setStyleSheet(f"QCheckBox {{ color: {col}; font-weight: 600; }}")
+            self._chan_swatches[name].setStyleSheet(
+                f"QPushButton {{ background-color: {col}; border: 1px solid #888888; border-radius: 3px; "
+                f"padding: 0px; min-width: 0px; min-height: 0px; }} "
+                f"QPushButton:hover {{ border: 2px solid #444444; }}")
 
     def _x_label(self) -> str:
         unit = self._result["unit"] if self._result is not None else "px"

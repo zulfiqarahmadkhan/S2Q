@@ -9,7 +9,7 @@ Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist 
 - **Dataset Viewer** — Browse large image folders with lazy-loaded thumbnails, zoom/pan preview, and keyboard navigation
 - **Spreadsheet Import** — Parse experiment xlsx files (FIM sheet format) to extract image paths with well/channel/stage filters
 - **Multi-channel experiments** — Segment on one channel (e.g. Ph) and measure intensity in the matching image of another (e.g. R), paired automatically by well / stage / type; preview settings on one image; skip already-finished images; optional size and border filters; every run's settings saved as JSON
-- **Manual Correction** — Pencil, partial eraser, outline-and-fill, magic wand, **AI add cell** (Cellpose-SAM on a box or click), delete (click or rectangle), fill holes; undo / redo; cell info on hover and cell numbers; RGB / R / G / B views with intensity, brightness and contrast; views (image + mask, cells only, background only, image only, mask only) and a side-by-side Compare window; area of interest (only the cells in a selected region); line profile of every channel (line width, plot size, integrated intensity, CSV / PNG export); layers (other channels, time points and masks, like Photoshop layers); ND2 / LIF / CZI / LSM / OME-TIFF / OME-Zarr files with series, time-point, channel and Z selection (one mask per time point); clean-up filters; Previous / Next through a folder with autosave and automatic re-measurement (F1 in the editor lists all shortcuts)
+- **Manual Correction** — Pencil, partial eraser, outline-and-fill, magic wand, **AI add cell** (Cellpose-SAM on a box or click), delete (click or rectangle), fill holes; undo / redo; cell info on hover and cell numbers; RGB / R / G / B views with intensity, brightness and contrast; views (image + mask, cells only, background only, image only, mask only) and a side-by-side Compare window; area of interest (only the cells in a selected region); line profile of every channel (line width, plot size, a colour of your choice for each channel's line, integrated intensity, CSV / PNG export); layers (other channels, time points and masks, like Photoshop layers); ND2 / LIF / CZI / LSM / OME-TIFF / OME-Zarr files with series, time-point, channel and Z selection (one mask per time point); clean-up filters; Previous / Next through a folder with autosave and automatic re-measurement (F1 in the editor lists all shortcuts)
 - **Models** — Choose a pretrained model (Cellpose-SAM; StarDist 2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018, 2D_demo) or "Custom (my trained model)"; all pretrained models are downloaded by the installer
 - **Training** — Fine-tune Cellpose (GPU) or train StarDist (from scratch, from a pretrained model, or from your own model); choose Training % / Testing %; progress after every step and the loss after every epoch; early stopping when the model stops improving; list of your trained models that can be sent straight to Segmentation
 - **Model testing** — "Test model" evaluates on the held-out test images and saves paper-ready results: AP / precision / recall / F1 at IoU 0.5 and 0.75, mAP 0.5:0.95, panoptic quality, pixel Dice / Jaccard / AUROC / AUPRC, count error, all with 95 % bootstrap CIs (CSV), plus ROC, PR and other figures (PNG 300 dpi + SVG) and example overlays
@@ -26,7 +26,7 @@ Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist 
 |---|---|---|
 | **Windows** | `S2Q_Setup.exe` | Double-click it. Next time, start S2Q from the **S2Q** shortcut on the desktop. |
 | **Mac** | `S2Q_mac.zip` | Double-click to unzip, drag **S2Q.app** into Applications, then open it. |
-| **Linux** | `S2Q_linux.tar.gz` | `tar -xzf S2Q_linux.tar.gz` then `bash S2Q_linux/install.sh`. Next time, start **S2Q** from the application menu. |
+| **Linux** | `S2Q_Linux.sh` | In a terminal: `bash S2Q_Linux.sh`. Next time, start S2Q from the **S2Q** entry in the applications menu or on the desktop. |
 
 The other files (`.bat`, `.sh`, `.py`) are used by the installers behind the scenes; you don't need to run them.
 
@@ -60,17 +60,16 @@ Apple, so macOS blocks it the first time:
 
 The zip contains "READ ME FIRST (Mac).txt" with these steps. S2Q is installed to `~/S2Q`.
 
-### Linux — `S2Q_linux.tar.gz`
+### Linux — `S2Q_Linux.sh`
 
 ```bash
-tar -xzf S2Q_linux.tar.gz
-bash S2Q_linux/install.sh
+bash S2Q_Linux.sh
 ```
 
-It copies S2Q to `~/S2Q`, adds **S2Q** to the application menu (and the desktop), then does the same
-steps in the terminal (the CUDA build of PyTorch when an NVIDIA GPU is present). Start S2Q from the
-menu afterwards, or with `bash ~/S2Q/s2q.sh`. 64-bit x86-64 or ARM. If the window does not open, install
-the Qt system libraries, e.g. on Ubuntu / Debian: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
+It copies S2Q to `~/S2Q`, adds **S2Q** to the applications menu and the desktop, then does the same
+steps in a terminal (the CUDA build of PyTorch when an NVIDIA GPU is present). Start S2Q from the
+menu afterwards. 64-bit x86-64 or ARM. If the window does not open, install the Qt system libraries,
+e.g. on Ubuntu / Debian: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
 
 ### From GitHub (Windows, macOS, Linux)
 
@@ -90,8 +89,8 @@ After changing the code, rebuild the installers on Windows:
 python build_installer.py
 ```
 
-This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows),
-`S2Q_mac.zip` and `S2Q_linux.tar.gz` (no Mac or Linux computer needed to build them). The setup scripts accept `S2Q_ENV_NAME`,
+This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows) and
+`S2Q_mac.zip` (no Mac needed to build it) and `S2Q_Linux.sh` (installs to `~/S2Q`; can be built on any system). The setup scripts accept `S2Q_ENV_NAME`,
 `S2Q_CONDA_HOME` and `S2Q_NO_LAUNCH=1` for testing an install in a separate folder.
 
 ## Manual Install
@@ -188,10 +187,10 @@ S2Q/
 ├── install_and_run_local.bat     # Windows setup + launcher (installs conda if needed)
 ├── install_and_run_local.sh      # macOS / Linux setup + launcher
 ├── install_and_run.bat / .sh     # Clone / update from GitHub, then run the setup above
-├── build_installer.py            # Builds S2Q_Setup.exe, S2Q_mac.zip and S2Q_linux.tar.gz
+├── build_installer.py            # Builds S2Q_Setup.exe, S2Q_mac.zip and S2Q_Linux.sh
 ├── S2Q_Setup.exe                 # Windows installer
 ├── S2Q_mac.zip                   # macOS app (S2Q.app)
-├── S2Q_linux.tar.gz              # Linux installer (install.sh)
+├── S2Q_Linux.sh                  # Linux installer (bash S2Q_Linux.sh)
 ├── app_icon.ico
 ├── docs/
 │   └── user_guide.md             # How to use every page

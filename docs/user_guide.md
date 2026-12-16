@@ -85,6 +85,7 @@ Draw a line with the Line profile tool and a separate window opens, with:
   - **Shade cells:** grey bands where the line crosses cells of the mask.
   - **Legend:** inside the plot, outside on the right, below the plot (never covers the curves), or off.
   - **Channels:** untick a channel to hide its curve when curves overlap. The table and the CSV still contain all channels.
+  - **Line colours:** the small coloured square next to each channel shows the colour of its curve. Click it (or the channel's cell in the **Colour** column of the table) to choose another colour; right-click it to reset that channel (or all channels) to the default colours, or click **Reset colours** below the table. The plot, the legend and **Save plot…** use the chosen colours, and they are remembered for next time (per channel name, e.g. *Red*, *Green*, *Blue*).
   - **Layers:** which image layers are profiled, next to Channels. With **Follow shown layers** ticked (the default) the profile uses the image layers ticked in the Layers list of the editor: untick layer 1 and tick another image, and the plot changes to that image; tick both and both are plotted (curves named `1 · …`, `3 · …`, each layer with its own line style). Tick layers here to choose them yourself; tick *Follow shown layers* again to go back. Moved layers are profiled where they are shown. The grey cell bands come from the edited mask when it is shown, otherwise from the top-most shown mask layer.
 - **Table:** mean, min, max and **integrated intensity** for each channel. The integrated intensity is the sum of all pixel values inside the line; with a wider line it includes all pixels of the band.
 - **Distance:** in µm when the file records the pixel size, otherwise in pixels.
@@ -92,7 +93,7 @@ Draw a line with the Line profile tool and a separate window opens, with:
   - **Save plot…** saves a PNG, SVG, PDF or JPG on a white background, at the chosen size and 300 dpi.
   - **Export CSV…** saves every point of every channel, the cell label under each point, and the summary table.
 
-The profile follows your edits and changes of time point. **Rename channels:** double-click a name in the Channel column of the table (e.g. Channel 1 → DAPI) and press Enter; the tick boxes, the legend, the saved plot and the CSV use the new name while the window is open (clear it to go back). **Curve colours:** click a channel's cell in the Colour column and pick any colour; the curve, tick box, legend and saved plot use it, also for new lines and time points (**Reset colours** goes back to the channels' own colours). **Axis labels:** type your own X and Y axis labels (empty = the default). **Export CSV** saves the curves as plotted: normalised 0–1 when “Normalise each channel” is on, original values when it is off (the summary rows always give the original mean / min / max / integrated intensity). With the Line profile tool:
+The profile follows your edits and changes of time point. **Rename channels:** double-click a name in the Channel column of the table (e.g. Channel 1 → DAPI) and press Enter; the tick boxes, the legend, the saved plot and the CSV use the new name while the window is open (clear it to go back). **Axis labels:** type your own X and Y axis labels (empty = the default). **Export CSV** saves the curves as plotted: normalised 0–1 when “Normalise each channel” is on, original values when it is off (the summary rows always give the original mean / min / max / integrated intensity). With the Line profile tool:
 - **Move the line:** drag it by its middle. The cursor shows a move arrow over the line.
 - **Adjust an end:** drag one of its two end points.
 - **Delete it:** click on the line, or press **Clear line**.
@@ -238,8 +239,8 @@ Nothing has to be installed first. If there is no conda, the installer installs 
   - **Older macOS:** right-click the app → **Open**.
 
   A Terminal window then does the setup; keep it open while S2Q runs.
-- **Linux:** run `tar -xzf S2Q_linux.tar.gz` and then `bash S2Q_linux/install.sh`. It installs S2Q to `~/S2Q`, adds **S2Q** to the application menu and the desktop, and does the setup in the terminal. Start S2Q from the menu afterwards. If the window does not open on Ubuntu / Debian, run `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
-- **Developers:** after changing the code, run `python build_installer.py` on Windows. It builds `S2Q_Setup.exe`, `S2Q_mac.zip` and `S2Q_linux.tar.gz`.
+- **Linux:** in a terminal run `bash S2Q_Linux.sh`. It installs S2Q to `~/S2Q`, adds **S2Q** to the applications menu and the desktop, and does the setup in a terminal. Start S2Q from the menu afterwards. If the window does not open on Ubuntu / Debian, run `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
+- **Developers:** after changing the code, run `python build_installer.py` on Windows. It builds `S2Q_Setup.exe`, `S2Q_mac.zip` and `S2Q_Linux.sh`.
 - **GitHub:** `install_and_run.bat` / `install_and_run.sh` install from GitHub (needs Git).
 - **PyTorch:** `install_torch.py` picks the build for your NVIDIA driver; see the README.
 
