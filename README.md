@@ -1,259 +1,211 @@
-# S2Q — Segmentation to Quantification
+# S2Q: from cell segmentation to quantification in one desktop app
 
-Desktop app for cell segmentation and quantification: Cellpose-SAM and StarDist segmentation, per-cell measurements, manual correction, model training and testing, and plotting. Formerly called S2L.
+[![Version](https://img.shields.io/badge/version-2.2-5b46d9.svg)](https://github.com/zulfiqarahmadkhan/S2Q/tree/v2.2)
+[![License](https://img.shields.io/badge/license-BSD%203--Clause-blue.svg)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#installation)
+[![Python](https://img.shields.io/badge/python-3.11-3776ab.svg)](#requirements)
+[![Example data](https://img.shields.io/badge/example%20data-Hugging%20Face-ffcc4d.svg)](https://huggingface.co/datasets/aftabnadim/S2Q-segmentation-data)
+[![Video tutorials](https://img.shields.io/badge/video%20tutorials-Hugging%20Face-ffcc4d.svg)](https://huggingface.co/datasets/aftabnadim/S2Q_video_tutorials)
 
-## Features
+![The S2Q workflow: a microscopy image is segmented, the masks are corrected, every cell is measured and the values are plotted; corrected masks can train a custom model](assets/figures/workflow.png)
 
-- **Segmentation** — Run Cellpose (including SAM) or StarDist on microscopy images
-- **ROI Analysis** — Convert segmentation masks to quantitative measurements (area, integrated density, mean gray value, standard deviation) exported as Excel spreadsheets
-- **Dataset Viewer** — Browse large image folders with lazy-loaded thumbnails, zoom/pan preview, and keyboard navigation
-- **Spreadsheet Import** — Parse experiment xlsx files (FIM sheet format) to extract image paths with well/channel/stage filters
-- **Multi-channel experiments** — Segment on one channel (e.g. Ph) and measure intensity in the matching image of another (e.g. R), paired automatically by well / stage / type; preview settings on one image; skip already-finished images; optional size and border filters; every run's settings saved as JSON
-- **Manual Correction** — Pencil, partial eraser, outline-and-fill, magic wand, **AI add cell** (Cellpose-SAM on a box or click), delete (click or rectangle), fill holes; undo / redo; cell info on hover and cell numbers; RGB / R / G / B views with intensity, brightness and contrast; views (image + mask, cells only, background only, image only, mask only) and a side-by-side Compare window; area of interest (only the cells in a selected region); line profile of every channel (line width, plot size, a colour of your choice for each channel's line, integrated intensity, CSV / PNG export); layers (other channels, time points and masks, like Photoshop layers); ND2 / LIF / CZI / LSM / OME-TIFF / OME-Zarr files with series, time-point, channel and Z selection (one mask per time point); clean-up filters; Previous / Next through a folder with autosave and automatic re-measurement (F1 in the editor lists all shortcuts)
-- **Models** — Choose a pretrained model (Cellpose-SAM; StarDist 2D_versatile_fluo, 2D_versatile_he, 2D_paper_dsb2018, 2D_demo) or "Custom (my trained model)"; all pretrained models are downloaded by the installer
-- **Training** — Fine-tune Cellpose (GPU) or train StarDist (from scratch, from a pretrained model, or from your own model); choose Training % / Testing %; progress after every step and the loss after every epoch; early stopping when the model stops improving; list of your trained models that can be sent straight to Segmentation
-- **Model testing** — "Test model" evaluates on the held-out test images and saves paper-ready results: AP / precision / recall / F1 at IoU 0.5 and 0.75, mAP 0.5:0.95, panoptic quality, pixel Dice / Jaccard / AUROC / AUPRC, count error, all with 95 % bootstrap CIs (CSV), plus ROC, PR and other figures (PNG 300 dpi + SVG) and example overlays
-- **S2QPlotting** — 126 plot types for any CSV / Excel table (bars, pies, box / violin / raincloud, scatter & correlation, heatmaps & PCA, KM / ROC / forest, Venn / UpSet / Sankey / chord, volcano & enrichment, Manhattan / SNP density / motif logo / oncoplot …), each with example data, saved at 300 dpi on white
-- **Channel check** (Tools) — Table of which channel images exist / are missing for every well before a run
-- **Image Enhancer** (Tools) — Background subtraction, denoising, contrast (CLAHE), sharpening and 2× upsampling for one image or a whole folder
-- **Day / night theme** — Toggle at the bottom of the sidebar; remembered between sessions
+S2Q (Segmentation to Quantification) finds the cells in microscopy images, lets you correct the masks, measures every
+cell and plots the results. It segments with Cellpose-SAM or StarDist, and it can train and test a model on your own
+images. Everything runs on your computer, in one window, with no programming.
 
-## Quick Install
+- [Quick start](#quick-start)
+- [Installation](#installation)
+- [What S2Q does](#what-s2q-does)
+- [Example results](#example-results)
+- [Output files](#output-files)
+- [Requirements](#requirements)
+- [Documentation, data and tutorials](#documentation-data-and-tutorials)
+- [Repository layout](#repository-layout)
+- [License and citation](#license-and-citation)
 
-**Which file do I run?**
+## Quick start
 
-| Computer | File | What to do |
+1. **Install S2Q** with the installer for your system ([below](#installation)) and open it.
+2. On the **Segmentation** page, choose a folder of images and an output folder.
+3. Pick **Cellpose** or **StarDist**, and press **Preview one image** to check the settings.
+4. Press **Start processing**. S2Q writes a mask, an Excel sheet of per-cell measurements and an overlay for each image.
+5. Press **Correct masks** to fix any errors. The measurements update when you save.
+6. Open the Excel sheet in **S2QPlotting** to make a figure and run the statistics.
+
+<p align="center"><img src="assets/figures/home.png" width="720" alt="The S2Q home page, with a card for each step and the status of the GPU, Cellpose and StarDist"></p>
+
+## Installation
+
+| Computer | Download | What to do |
 |---|---|---|
-| **Windows** | `S2Q_Setup.exe` | Double-click it. Next time, start S2Q from the **S2Q** shortcut on the desktop. |
-| **Mac** | `S2Q_mac.zip` | Double-click to unzip, drag **S2Q.app** into Applications, then open it. |
-| **Linux** | `S2Q_Linux.sh` | In a terminal: `bash S2Q_Linux.sh`. Next time, start S2Q from the **S2Q** entry in the applications menu or on the desktop. |
+| **Windows** | [`S2Q_Setup.exe`](https://github.com/zulfiqarahmadkhan/S2Q/raw/main/S2Q_Setup.exe) | Double-click it. Next time, start S2Q from the **S2Q** shortcut on the desktop. |
+| **macOS** | [`S2Q_mac.zip`](https://github.com/zulfiqarahmadkhan/S2Q/raw/main/S2Q_mac.zip) | Double-click to unzip, drag **S2Q.app** into Applications, then open it. |
+| **Linux** | [`S2Q_Linux.sh`](https://github.com/zulfiqarahmadkhan/S2Q/raw/main/S2Q_Linux.sh) | In a terminal, run `bash S2Q_Linux.sh`. Next time, start S2Q from the applications menu. |
 
-The other files (`.bat`, `.sh`, `.py`) are used by the installers behind the scenes; you don't need to run them.
+You don't need to install anything first, and you don't need administrator rights. The first run downloads several GB
+(Python, PyTorch and the pretrained models) and takes 10–30 minutes. Later starts take seconds.
 
-Nothing needs to be installed first: if the computer has no conda (Anaconda, Miniconda or
-Miniforge), the installer installs **Miniforge** (free, conda-forge) for the current user, no
-administrator rights needed. The first run downloads several GB (Python, PyTorch, the pretrained
-models) and takes 10–30 minutes; later starts take seconds.
+The installers are not code-signed, so your system may block them the first time:
 
-### Windows — `S2Q_Setup.exe`
+- **Windows:** click **More info → Run anyway**.
+- **macOS 15 and newer:** open **System Settings → Privacy & Security** and click **Open Anyway**.
+- **macOS 14 and older:** right-click **S2Q.app**, then choose **Open → Open**.
 
-Double-click **`S2Q_Setup.exe`**. It copies S2Q to `%USERPROFILE%\S2Q`, puts an **S2Q** shortcut on
-the desktop, then sets everything up and starts the app:
-
-1. conda (Miniforge, if none is installed)
-2. the `S2Q` environment with Python 3.11
-3. the PyTorch build that matches the NVIDIA driver (CPU build if there is no NVIDIA GPU)
-4. all packages, then the optional ones (StarDist / TensorFlow, microscopy formats) — S2Q still starts if an optional one fails
-5. the pretrained models (Cellpose-SAM and the StarDist models)
-
-Use the desktop shortcut to start S2Q afterwards. Windows may show "Windows protected your PC"
-the first time, because the installer is not code-signed: click **More info → Run anyway**.
-
-### macOS — `S2Q_mac.zip`
-
-Unzip it, drag **S2Q.app** to Applications and open it. A Terminal window opens and does the same
-steps as on Windows (PyTorch with Apple-GPU support on Apple-silicon Macs). The app is not signed by
-Apple, so macOS blocks it the first time:
-
-- macOS 15 (Sequoia) and newer: open **System Settings → Privacy & Security** and click **Open Anyway**.
-- macOS 14 and older: right-click **S2Q.app → Open → Open**.
-
-The zip contains "READ ME FIRST (Mac).txt" with these steps. S2Q is installed to `~/S2Q`.
-
-### Linux — `S2Q_Linux.sh`
-
-```bash
-bash S2Q_Linux.sh
-```
-
-It copies S2Q to `~/S2Q`, adds **S2Q** to the applications menu and the desktop, then does the same
-steps in a terminal (the CUDA build of PyTorch when an NVIDIA GPU is present). Start S2Q from the
-menu afterwards. 64-bit x86-64 or ARM. If the window does not open, install the Qt system libraries,
-e.g. on Ubuntu / Debian: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
-
-### From GitHub (Windows, macOS, Linux)
-
-`install_and_run.bat` (Windows) or `install_and_run.sh` (macOS / Linux) clone or update S2Q from
-GitHub into `~/S2Q` and then run the same setup (`install_and_run_local.bat` / `.sh`). Needs Git.
-
-```bash
-curl -O https://raw.githubusercontent.com/zulfiqarahmadkhan/S2Q/main/install_and_run.sh
-bash install_and_run.sh
-```
-
-### Building the installers
-
-After changing the code, rebuild the installers on Windows:
-
-```
-python build_installer.py
-```
-
-This writes `S2Q_Setup.exe` (compiled with the C# compiler that ships with Windows) and
-`S2Q_mac.zip` (no Mac needed to build it) and `S2Q_Linux.sh` (installs to `~/S2Q`; can be built on any system). The setup scripts accept `S2Q_ENV_NAME`,
-`S2Q_CONDA_HOME` and `S2Q_NO_LAUNCH=1` for testing an install in a separate folder.
-
-## Manual Install
-
-If you prefer to set things up yourself:
+To run S2Q from source instead:
 
 ```bash
 git clone https://github.com/zulfiqarahmadkhan/S2Q.git
 cd S2Q
 conda create -n S2Q -c conda-forge --override-channels python=3.11 -y
 conda activate S2Q
-python install_torch.py
+python install_torch.py                     # first: picks the PyTorch build for your GPU
 pip install -r requirements.txt
-pip install -r requirements-optional.txt   # StarDist, TensorFlow, microscopy formats
-python -m s2q.download_models               # pretrained models (optional, else on first use)
-```
-
-Install PyTorch **before** `requirements.txt`. Otherwise pip installs the CPU-only PyTorch from PyPI, and a later CUDA install does nothing because pip thinks PyTorch is already installed.
-
-Then run:
-
-```bash
+pip install -r requirements-optional.txt    # StarDist, TensorFlow, microscopy formats
 python main.py
 ```
 
-## GPU / PyTorch
+[docs/installation.md](docs/installation.md) covers each system in detail, the GPU and CUDA options, and how to build
+the installers.
 
-`install_torch.py` reads the CUDA version your NVIDIA driver supports (the `CUDA Version` shown by `nvidia-smi`). It then installs the newest PyTorch build that driver can run:
+## What S2Q does
 
-| Driver supports CUDA | PyTorch build installed |
+### Segment and measure
+
+- **Models:** Cellpose-SAM, four pretrained StarDist models, or a model you trained in S2Q.
+- **Input:** a folder of images, or an experiment spreadsheet filtered by well, stage, channel and type.
+- **Two channels:** segment on one channel and measure intensity in another. S2Q pairs the images by file name.
+- **Clean-up:** remove small cells or cells that touch the border, and skip images that are already done.
+- **Record:** the settings of every run are saved with the results.
+
+### Correct the masks
+
+Edit cells with a pencil, eraser, outline, magic wand, fill, delete, grow and shrink, with undo for every step. To add
+missed cells, draw a box around them and Cellpose-SAM outlines them.
+
+![In the S2Q editor, six nuclei are deleted from the mask, then boxes are drawn around them and Cellpose-SAM adds them back](assets/figures/ai_correction.gif)
+
+The editor also opens ND2, LIF, CZI, LSM, OME-TIFF and OME-Zarr files, including time series, Z-stacks and several
+channels. Other channels, time points and masks can be added as layers, and one mask can be measured on all of them.
+
+### Plot intensity along a line
+
+Draw a line across the cells to see the intensity of every channel along it. Channel names, colours and axis labels
+can be changed, and the profile is saved as a figure or a CSV file.
+
+![A line drawn across a three-channel confocal image, and the intensity of the nucleus, cytoplasm and cell membrane channels along it](assets/figures/line_profile.gif)
+
+### Train and test your own model
+
+- **Train:** fine-tune Cellpose-SAM, or train StarDist from scratch or from a pretrained model, on masks you corrected.
+- **Split:** S2Q sets test images aside (20 % by default) and never trains on them.
+- **Test:** one click reports precision, recall, F1, average precision, Dice, ROC and count error, with 95 % confidence
+  intervals, as tables and figures.
+- **Use:** the trained model appears on the Segmentation page straight away.
+
+### Make figures and run statistics
+
+S2QPlotting draws 126 chart types from any CSV or Excel table, including S2Q's own measurements. Each chart comes with
+example data that shows the table layout it needs.
+
+<p align="center"><img src="assets/figures/plot_gallery.png" width="760" alt="The S2QPlotting gallery, first of seven pages of chart types"></p>
+
+Colours, labels, axes and text are changed in the app, and the plot redraws as you go. Each chart offers the tests that
+suit its data. **Auto** checks normality and equal variances, picks a test and says why. Figures are saved as PNG, TIFF,
+SVG, PDF or JPG.
+
+This plot was made in S2QPlotting from S2Q measurements: the Hoechst intensity of 117 DLD1 nuclei against their area, with
+the fitted line and its 95 % confidence band.
+
+<p align="center"><img src="assets/figures/regression_plot.png" width="560" alt="Hoechst 33342 intensity against nuclear area for 117 nuclei, with a regression line, Pearson r = 0.66"></p>
+
+## Example results
+
+**A custom model for phase-contrast images.** A StarDist model was trained in S2Q on RAW 264.7 macrophages and run on 30
+test images it had not seen. The pretrained StarDist model, made for fluorescent nuclei, is shown for comparison.
+
+![Reference masks, the model trained in S2Q and the pretrained StarDist model on two test images of macrophages](assets/figures/custom_vs_pretrained.jpg)
+
+| Model | F1 (IoU 0.5) | AP (IoU 0.5) | mAP (IoU 0.5–0.95) | Pixel Dice |
+|---|---|---|---|---|
+| Trained in S2Q | **0.938** | **0.883** | **0.533** | **0.899** |
+| Pretrained StarDist (`2D_versatile_fluo`) | 0.389 | 0.242 | 0.052 | 0.381 |
+
+The reference masks were made with Cellpose-SAM in S2Q, not drawn by hand, so the scores show agreement with
+Cellpose-SAM.
+
+**The model test report.** These panels come from the **Test model** results for the same model: an example image (B),
+scores at each IoU threshold (C), the pixel ROC curve (D), cell counts per image (E) and the overlap of matched cells (F).
+
+![Test results of the custom StarDist model: example overlay, accuracy against IoU, ROC curve, cell counts and IoU histogram](assets/figures/model_test.png)
+
+**Speed.** Median time to segment one image over ten runs, on an Intel Xeon w5-2445 (20 threads) and an NVIDIA RTX A4000:
+
+| Engine | Image size | CPU | GPU | Speed-up |
+|---|---|---|---|---|
+| Cellpose-SAM | 512 × 512 | 6.04 s | 0.446 s | 13.5× |
+| Cellpose-SAM | 2048 × 2048 | 70.4 s | 4.62 s | 15.2× |
+| StarDist | 512 × 512 | 0.161 s | 0.107 s | 1.5× |
+| StarDist | 2048 × 2048 | 1.28 s | 0.629 s | 2.0× |
+
+StarDist was timed with TensorFlow 2.10, the last version with GPU support on Windows. A standard Windows install uses a
+newer version, so StarDist runs on the CPU there.
+
+## Output files
+
+Your input folder is never changed. For an image called `cells.tif`, the output folder holds:
+
+| File | Content |
 |---|---|
-| 13.0 or newer | `cu130` |
-| 12.8 – 12.9 | `cu128` |
-| 12.6 – 12.7 | `cu126` |
-| 11.8 – 12.5 | `cu118` (older PyTorch versions only) |
-| older, no NVIDIA GPU, or macOS | CPU |
+| `cells_cp_masks.tif` | the mask: 0 is background, and each cell has its own number |
+| `cells_cp_masks.xlsx` | one row per cell: area, integrated density, mean, median, perimeter, shape, Feret's diameter and more, named as in ImageJ |
+| `cells_cp_masks_ROI.png` | the image with every cell outlined |
+| `SummarySheet/Summary.xlsx` | one row per image |
+| `run_settings_<date>.json` | the model, thresholds, channels and device used |
 
-You don't need to install the CUDA Toolkit separately; the PyTorch wheels include the CUDA libraries they need. To get a newer CUDA build, update the NVIDIA driver and run the script again.
-
-```bash
-python install_torch.py --check   # show the installed and recommended build
-python install_torch.py           # install / switch to the recommended build
-python install_torch.py --cpu     # force the CPU-only build
-```
-
-If you answer "n" to the CUDA question in the launcher, it creates a `.s2q_torch_cpu` file in the install folder and keeps using the CPU build. Delete that file to switch to the GPU build.
-
-StarDist uses TensorFlow, which has no native GPU support on Windows, so StarDist runs on the CPU there. Cellpose uses the GPU.
-
-**GPU / CPU switch.** When a GPU is found, the sidebar shows **GPU | CPU** buttons. GPU is the default; choose CPU when the GPU is busy with another program. The choice is remembered and applies to segmentation, Cellpose training and the AI add-cell tool from the next run on. Each run's `run_settings_<date>.json` records which one was used.
-
-## Usage
-
-A full walk-through of every page is in [docs/user_guide.md](docs/user_guide.md).
-
-### Folder Mode
-
-1. Open the **Segmentation** page
-2. Set input mode to **Folder**
-3. Browse for your image directory and output directory
-4. Choose an engine (Cellpose or StarDist) and model
-5. Enable "Run segmentation" and/or "Run label → ROI analysis"
-6. Click **Start processing**
-
-### Spreadsheet Mode
-
-1. Set input mode to **Spreadsheet**
-2. Browse for your experiment `.xlsx` file
-3. Click **Parse spreadsheet**
-4. Use the Well / Stage / Channel / Type checkboxes to filter images
-5. Set an output directory
-6. Click **Start processing**
-
-Masks are saved to the output directory. The ROI step generates Excel files and overlay images there as well.
-
-### Dataset Viewer
-
-Navigate to the **Viewer** page to browse image folders. Click **Open folder** or use the **View** buttons next to directory inputs on other pages. Supports:
-
-- Thumbnail grid with lazy loading
-- Click to preview, scroll to zoom, drag to pan
-- Arrow keys to navigate, Escape to deselect
-- Filename filter bar
-
-## Project Structure
-
-```
-S2Q/
-├── main.py                       # Entry point (python main.py)
-├── requirements.txt              # Python packages (install PyTorch first, see above)
-├── install_torch.py              # Installs the PyTorch build that matches the NVIDIA driver
-├── verify_installation.py        # Package / GPU check (also Tools → Verify installation)
-├── requirements-optional.txt     # StarDist / TensorFlow / microscopy formats (S2Q runs without them)
-├── install_and_run_local.bat     # Windows setup + launcher (installs conda if needed)
-├── install_and_run_local.sh      # macOS / Linux setup + launcher
-├── install_and_run.bat / .sh     # Clone / update from GitHub, then run the setup above
-├── build_installer.py            # Builds S2Q_Setup.exe, S2Q_mac.zip and S2Q_Linux.sh
-├── S2Q_Setup.exe                 # Windows installer
-├── S2Q_mac.zip                   # macOS app (S2Q.app)
-├── S2Q_Linux.sh                  # Linux installer (bash S2Q_Linux.sh)
-├── app_icon.ico
-├── docs/
-│   └── user_guide.md             # How to use every page
-└── s2q/
-    ├── core/                     # Processing — no GUI code
-    │   ├── segmenter.py          # Cellpose-SAM segmentation
-    │   ├── stardist_segmenter.py # StarDist segmentation
-    │   ├── roi_converter.py      # Masks → per-cell measurements (Excel) + overlay image
-    │   ├── summary.py            # Summary sheet of one run
-    │   ├── spreadsheet_parser.py # Experiment .xlsx → image list with well / stage / channel tags
-    │   ├── channels.py           # Pairs channel images (segment on Ph, measure in R, …)
-    │   ├── image_files.py        # Image / mask file naming rules
-    │   ├── profile.py            # Intensity profile along a line (all channels)
-    │   ├── microscopy.py         # ND2 / LIF / CZI / LSM / OME-TIFF / OME-Zarr reading (planes, time points)
-    │   ├── trainer.py            # Cellpose fine-tuning
-    │   ├── train_job.py          # Runs a training in its own process (keeps the app stable)
-    │   ├── stardist_trainer.py   # StarDist training (from scratch, pretrained or own model)
-    │   ├── datasplit.py          # Training / testing split, saved with each model
-    │   ├── evaluation.py         # "Test model": metrics (CSV), figures, overlays (own process)
-    │   ├── mask_edit.py          # Editing operations of the correction editor
-    │   ├── ai_assist.py          # AI "add this cell" (Cellpose-SAM on a box or click)
-    │   ├── enhance.py            # Image Enhancer filters
-    │   ├── results.py            # Loads a results folder; group comparisons and statistics
-    │   ├── intensity.py          # Measures a mask on other images (integrated intensity, CTCF)
-    │   ├── gallery/              # Plot gallery: 126 plot types (base.py = framework; bars, shapes, stats, bio)
-    │   ├── device.py             # GPU / CPU choice
-    │   └── models_info.py        # Pretrained model list, downloads, environment probe
-    ├── download_models.py        # Downloads all pretrained models (run by the installers)
-    ├── ui/
-    │   ├── main_window.py        # Window, sidebar, GPU / CPU and day / night switches
-    │   ├── pages/                # One file per sidebar page
-    │   │   ├── home.py
-    │   │   ├── segmentation.py
-    │   │   ├── correction.py
-    │   │   ├── training.py
-    │   │   ├── plotting.py
-    │   │   ├── plot_gallery.py   # the plots of the S2QPlotting page
-    │   │   └── tools.py
-    │   ├── dataset_viewer.py     # Viewer page
-    │   ├── manual_correction.py  # Mask correction editor
-    │   ├── line_profile.py       # Line-profile window of the editor
-    │   ├── measure_layers.py     # "Measure mask on images" window of the editor
-    │   ├── workers.py            # Background threads (segmentation, training, environment check)
-    │   ├── widgets.py            # Shared widgets, settings, error dialogs
-    │   └── theme.py              # Day / night colour palettes and stylesheet
-    └── utils/
-        └── sam_utils.py          # Cellpose-SAM availability check
-```
-
-Settings (last folders, theme, GPU / CPU choice, trained-model list) are stored per user by Qt (`HKEY_CURRENT_USER\Software\S2Q` on Windows), not in the project folder.
+Sizes are in pixels. If you set the pixel size in the correction editor, columns in µm are added.
 
 ## Requirements
 
-- Python 3.11
-- PyQt6
-- NumPy < 2.1 (for numba/stardist compatibility)
-- OpenCV, scikit-image, scipy
-- pandas, openpyxl, xlsxwriter
-- Cellpose >= 4.0
-- PyTorch >= 2.0
-- StarDist (optional)
+- Windows, macOS or Linux (64-bit). The installers set up Python 3.11 and all packages.
+- Several GB of free disk space and an internet connection for the first run.
+- An NVIDIA GPU is optional but makes Cellpose-SAM much faster. Apple-silicon GPUs are supported by the Mac installer.
 
-## License
+The main packages are Cellpose 4, PyTorch, PyQt6, scikit-image and, optionally, StarDist with TensorFlow. The full lists
+are in [requirements.txt](requirements.txt) and [requirements-optional.txt](requirements-optional.txt).
+
+## Documentation, data and tutorials
+
+- [User guide](docs/user_guide.md): every page, tool, shortcut and statistical test, with troubleshooting
+- [Installation guide](docs/installation.md): systems, GPU options and manual install
+- [Example data](https://huggingface.co/datasets/aftabnadim/S2Q-segmentation-data) on Hugging Face
+- [Video tutorials](https://huggingface.co/datasets/aftabnadim/S2Q_video_tutorials) on Hugging Face
+- [Report a problem or ask a question](https://github.com/zulfiqarahmadkhan/S2Q/issues)
+
+## Repository layout
+
+```
+S2Q_Setup.exe, S2Q_mac.zip, S2Q_Linux.sh   installers
+main.py                    starts S2Q
+install_torch.py           installs the PyTorch build that fits the GPU
+verify_installation.py     checks the packages and the GPU
+install_and_run*.bat/.sh   setup scripts used by the installers
+build_installer.py         builds the three installers
+docs/                      user guide and installation guide
+assets/figures/            images on this page
+tests/                     checks of the plot gallery
+s2q/
+├── core/                  processing, without any interface code
+│   ├── segmenter.py, stardist_segmenter.py     segmentation
+│   ├── roi_converter.py, intensity.py          per-cell measurements
+│   ├── trainer.py, stardist_trainer.py         model training
+│   ├── evaluation.py                           model testing
+│   ├── mask_edit.py, ai_assist.py              mask correction
+│   ├── microscopy.py                           ND2, LIF, CZI, LSM, OME-TIFF and OME-Zarr files
+│   └── gallery/                                the 126 chart types and their statistics
+└── ui/                    the app: main window, one file per page, correction editor
+```
+
+## License and citation
 
 S2Q source code is released under the [BSD 3-Clause License](LICENSE).
 
