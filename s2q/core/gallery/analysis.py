@@ -174,6 +174,12 @@ def fmt_p(p) -> str:
     return "< 0.0001" if p < 1e-4 else f"{p:.4f}" if p < 0.01 else f"{p:.3f}"
 
 
+def p_eq(p) -> str:
+    """"p = 0.012" or "p < 0.0001" (never "p = < 0.0001")."""
+    t = fmt_p(p)
+    return f"p {t}" if t.startswith("<") else f"p = {t}"
+
+
 def stars(p, alpha=0.05) -> str:
     if p is None or not np.isfinite(p):
         return "n/a"
@@ -306,7 +312,7 @@ def _two(groups, method, alpha):
         t.rows.append([f"{na} vs {nb}", "Mann-Whitney U", float(r.statistic), "", float(r.pvalue),
                        stars(r.pvalue, alpha), f"rank-biserial r = {rb:.3f}"])
         name, p = "Mann-Whitney U", r.pvalue
-        summ = f"Mann-Whitney U = {r.statistic:.4g}, p = {fmt_p(p)}"
+        summ = f"Mann-Whitney U = {r.statistic:.4g}, {p_eq(p)}"
     else:
         welch = method.startswith("Welch")
         r = stats.ttest_ind(a, b, equal_var=not welch)
@@ -315,7 +321,7 @@ def _two(groups, method, alpha):
         p = r.pvalue
         t.rows.append([f"{na} vs {nb}", name, float(r.statistic), df, float(p), stars(p, alpha),
                        f"Hedges g = {_cohen_d(a, b):.3f}"])
-        summ = f"{name}: t({df:.3g}) = {r.statistic:.3f}, p = {fmt_p(p)}"
+        summ = f"{name}: t({df:.3g}) = {r.statistic:.3f}, {p_eq(p)}"
     return t, summ, [(na, nb, float(p))]
 
 
@@ -327,13 +333,13 @@ def _two_paired(a, b, names, method, alpha):
         r = stats.wilcoxon(a, b)
         t.rows.append([f"{names[0]} vs {names[1]}", "Wilcoxon signed-rank", float(r.statistic), "", float(r.pvalue),
                        stars(r.pvalue, alpha), n, float(np.median(a - b))])
-        summ = f"Wilcoxon signed-rank: W = {r.statistic:.4g}, p = {fmt_p(r.pvalue)}"
+        summ = f"Wilcoxon signed-rank: W = {r.statistic:.4g}, {p_eq(r.pvalue)}"
         p = r.pvalue
     else:
         r = stats.ttest_rel(a, b)
         t.rows.append([f"{names[0]} vs {names[1]}", "Paired t-test", float(r.statistic), n - 1, float(r.pvalue),
                        stars(r.pvalue, alpha), n, float(np.mean(a - b))])
-        summ = f"Paired t-test: t({n - 1}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}"
+        summ = f"Paired t-test: t({n - 1}) = {r.statistic:.3f}, {p_eq(r.pvalue)}"
         p = r.pvalue
     return t, summ, [(names[0], names[1], float(p))]
 
@@ -367,18 +373,18 @@ def _anova_k(groups, method, alpha):
         eps = (r.statistic - k + 1) / (N - k) if N > k else np.nan
         t.rows.append(["Kruskal-Wallis H", float(r.statistic), k - 1, float(r.pvalue), stars(r.pvalue, alpha),
                        f"ε² = {eps:.3f}"])
-        return t, f"Kruskal-Wallis: H({k - 1}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}", float(r.pvalue)
+        return t, f"Kruskal-Wallis: H({k - 1}) = {r.statistic:.3f}, {p_eq(r.pvalue)}", float(r.pvalue)
     if method.startswith("Welch"):
         F, d1, d2, p = _welch_anova(arrs)
         t.rows.append(["Welch ANOVA F", F, f"{d1:.0f}, {d2:.3g}", p, stars(p, alpha), ""])
-        return t, f"Welch ANOVA: F({d1:.0f}, {d2:.3g}) = {F:.3f}, p = {fmt_p(p)}", p
+        return t, f"Welch ANOVA: F({d1:.0f}, {d2:.3g}) = {F:.3f}, {p_eq(p)}", p
     r = stats.f_oneway(*arrs)
     grand = np.mean(np.concatenate(arrs))
     ssb = sum(len(a) * (np.mean(a) - grand) ** 2 for a in arrs)
     sst = sum(np.sum((a - grand) ** 2) for a in arrs)
     t.rows.append(["One-way ANOVA F", float(r.statistic), f"{k - 1}, {N - k}", float(r.pvalue),
                    stars(r.pvalue, alpha), f"η² = {ssb / sst:.3f}" if sst > 0 else ""])
-    return t, f"One-way ANOVA: F({k - 1}, {N - k}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}", float(r.pvalue)
+    return t, f"One-way ANOVA: F({k - 1}, {N - k}) = {r.statistic:.3f}, {p_eq(r.pvalue)}", float(r.pvalue)
 
 
 def _pairs_all(names):
@@ -509,7 +515,7 @@ def _repeated(names, M, method, alpha, posthoc):
         W = r.statistic / (n * (k - 1))
         t.rows.append(["Friedman χ²", float(r.statistic), k - 1, float(r.pvalue), stars(r.pvalue, alpha),
                        f"Kendall W = {W:.3f}"])
-        res.summary = f"Friedman: χ²({k - 1}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}, n = {n}"
+        res.summary = f"Friedman: χ²({k - 1}) = {r.statistic:.3f}, {p_eq(r.pvalue)}, n = {n}"
         pair_test, pname = (lambda a, b: stats.wilcoxon(a, b).pvalue), "Wilcoxon (Holm)"
     else:
         F, d1, d2, p, eps, pgg, pes = _rm_anova(M)
@@ -517,8 +523,8 @@ def _repeated(names, M, method, alpha, posthoc):
         if k > 2:
             t.rows.append([f"Greenhouse-Geisser (ε = {eps:.3f})", F, f"{d1 * eps:.3g}, {d2 * eps:.3g}", pgg,
                            stars(pgg, alpha), ""])
-        res.summary = (f"Repeated-measures ANOVA: F({d1}, {d2}) = {F:.3f}, p = {fmt_p(p)}"
-                       + (f" (GG p = {fmt_p(pgg)})" if k > 2 else "") + f", n = {n}")
+        res.summary = (f"Repeated-measures ANOVA: F({d1}, {d2}) = {F:.3f}, {p_eq(p)}"
+                       + (f" (GG {p_eq(pgg)})" if k > 2 else "") + f", n = {n}")
         pair_test, pname = (lambda a, b: stats.ttest_rel(a, b).pvalue), "paired t-tests (Holm)"
     res.tables.append(t)
     if posthoc != "None" and k > 2:
@@ -622,13 +628,13 @@ def _two_factor(df, xcol, hcol, vcol, method, alpha, posthoc):
             H = ss / ms_tot
             pp = float(stats.chi2.sf(H, d)) if d > 0 else np.nan
             t.rows.append([names[src], ss, d, float(H), pp, stars(pp, alpha)])
-        res.summary = "Scheirer-Ray-Hare: " + "; ".join(f"{r[0]} p = {fmt_p(r[4])}" for r in t.rows)
+        res.summary = "Scheirer-Ray-Hare: " + "; ".join(f"{r[0]} {p_eq(r[4])}" for r in t.rows)
     else:
         t = Table("Two-way ANOVA (type II)", ["Source", "SS", "df", "MS", "F", "p", "Significance", "partial η²"])
         for src, ss, d, ms, F, p in rows:
             t.rows.append([names[src], ss, d, ms, F, p, stars(p, alpha), ss / (ss + rss) if ss + rss > 0 else np.nan])
         t.rows.append(["Residual", rss, df_res, rss / df_res if df_res else np.nan, np.nan, np.nan, "", np.nan])
-        res.summary = "Two-way ANOVA: " + "; ".join(f"{r[0]} F({r[2]}, {df_res}) = {r[4]:.3g}, p = {fmt_p(r[5])}"
+        res.summary = "Two-way ANOVA: " + "; ".join(f"{r[0]} F({r[2]}, {df_res}) = {r[4]:.3g}, {p_eq(r[5])}"
                                                     for r in t.rows[:3])
     res.tables.insert(0, t)
     res.tables.append(nt)
@@ -702,7 +708,7 @@ def _one_factor(groups, method, alpha, posthoc):
         pt, pairs = posthoc_unpaired(usable, how, alpha)
         res.tables.insert(0, pt)
         res.pairs = pairs
-        res.summary = f"{how}: " + ", ".join(f"{a} vs {b} p = {fmt_p(p)}" for a, b, p in pairs[:4]) + \
+        res.summary = f"{how}: " + ", ".join(f"{a} vs {b} {p_eq(p)}" for a, b, p in pairs[:4]) + \
                       (" …" if len(pairs) > 4 else "")
     else:
         t, summ, p = _anova_k(usable, method, alpha)
@@ -792,11 +798,11 @@ def _xy_result(series: dict, method, alpha) -> Result:
     if first is not None:
         sym = {"Pearson": "r", "Spearman": "ρ", "Kendall": "τ"}.get(first["method"])
         if sym:
-            res.summary = f"{first['method']} {sym} = {first['r']:.3f}, p = {fmt_p(first['p'])}, n = {first['n']}"
+            res.summary = f"{first['method']} {sym} = {first['r']:.3f}, {p_eq(first['p'])}, n = {first['n']}"
         else:
             lr = first["reg"]
             res.summary = (f"y = {lr.slope:.4g}·x + {lr.intercept:.4g}, R² = {lr.rvalue ** 2:.3f}, "
-                           f"p = {fmt_p(lr.pvalue)}")
+                           f"{p_eq(lr.pvalue)}")
         if len(series) > 1:
             res.summary += f"  ({next(iter(series))}; all series in the table)"
     return res
@@ -831,7 +837,7 @@ def _single(a, method, alpha, mu):
     normal = all(r[3] == "yes" for r in nt.rows[:1]) if nt.rows else False
     if method in (AUTO, "Normality tests"):
         res.tables.insert(0, nt)
-        res.summary = ("Shapiro-Wilk: W = %.3f, p = %s" % (nt.rows[0][1], fmt_p(nt.rows[0][2]))) if nt.rows else ""
+        res.summary = ("Shapiro-Wilk: W = %.3f, %s" % (nt.rows[0][1], p_eq(nt.rows[0][2]))) if nt.rows else ""
         if method == AUTO:
             res.notes.append("Auto: normality tests. Choose a one-sample test to compare with a hypothetical value.")
         return res
@@ -839,11 +845,11 @@ def _single(a, method, alpha, mu):
     if method.startswith("One-sample t"):
         r = stats.ttest_1samp(a, mu)
         t.rows.append(["One-sample t-test", float(r.statistic), len(a) - 1, float(r.pvalue), stars(r.pvalue, alpha)])
-        res.summary = f"One-sample t-test vs {mu:g}: t({len(a) - 1}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}"
+        res.summary = f"One-sample t-test vs {mu:g}: t({len(a) - 1}) = {r.statistic:.3f}, {p_eq(r.pvalue)}"
     elif method.startswith("Wilcoxon"):
         r = stats.wilcoxon(a - mu)
         t.rows.append(["Wilcoxon signed-rank", float(r.statistic), "", float(r.pvalue), stars(r.pvalue, alpha)])
-        res.summary = f"Wilcoxon signed-rank vs {mu:g}: W = {r.statistic:.4g}, p = {fmt_p(r.pvalue)}"
+        res.summary = f"Wilcoxon signed-rank vs {mu:g}: W = {r.statistic:.4g}, {p_eq(r.pvalue)}"
     else:
         res.summary = f"n = {len(a)}, mean = {np.mean(a):.4g}, SD = {sd:.4g}"
         return res
@@ -881,12 +887,12 @@ def _counts(labels, values, method, alpha):
     if method.startswith("Binomial") and len(v) == 2:
         r = stats.binomtest(int(round(v[0])), int(round(v.sum())), 0.5)
         t.rows.append(["Exact binomial", float(r.statistic), "", float(r.pvalue), stars(r.pvalue, alpha)])
-        res.summary = f"Binomial test: {labels[0]} {v[0]:g} of {v.sum():g}, p = {fmt_p(r.pvalue)}"
+        res.summary = f"Binomial test: {labels[0]} {v[0]:g} of {v.sum():g}, {p_eq(r.pvalue)}"
     else:
         r = stats.chisquare(v)
         t.rows.append(["Chi-square goodness of fit", float(r.statistic), len(v) - 1, float(r.pvalue),
                        stars(r.pvalue, alpha)])
-        res.summary = f"Chi-square goodness of fit: χ²({len(v) - 1}) = {r.statistic:.3f}, p = {fmt_p(r.pvalue)}"
+        res.summary = f"Chi-square goodness of fit: χ²({len(v) - 1}) = {r.statistic:.3f}, {p_eq(r.pvalue)}"
         if np.any(v.sum() / len(v) < 5):
             res.notes.append("Expected counts below 5: the chi-square approximation is rough.")
     res.tables.insert(0, t)
@@ -923,15 +929,15 @@ def _contingency(tab, method, alpha):
             r = stats.fisher_exact(np.round(obs).astype(int))
             t.rows.append(["Fisher exact", float(r.statistic), "", float(r.pvalue), stars(r.pvalue, alpha),
                            f"odds ratio = {r.statistic:.3g}"])
-            res.summary = f"Fisher exact test: OR = {r.statistic:.3g}, p = {fmt_p(r.pvalue)}"
+            res.summary = f"Fisher exact test: OR = {r.statistic:.3g}, {p_eq(r.pvalue)}"
     if method.startswith("G-test"):
         g, pg, d, _ = stats.chi2_contingency(obs, lambda_="log-likelihood")
         t.rows.append(["G-test", float(g), int(d), float(pg), stars(pg, alpha), f"Cramér's V = {V:.3f}"])
-        res.summary = f"G-test: G({d}) = {g:.3f}, p = {fmt_p(pg)}"
+        res.summary = f"G-test: G({d}) = {g:.3f}, {p_eq(pg)}"
     elif method.startswith("Chi"):
         t.rows.append(["Chi-square" + (" (Yates)" if obs.shape == (2, 2) else ""), float(chi2), int(dof), float(p),
                        stars(p, alpha), f"Cramér's V = {V:.3f}"])
-        res.summary = f"Chi-square: χ²({dof}) = {chi2:.3f}, p = {fmt_p(p)}, Cramér's V = {V:.3f}"
+        res.summary = f"Chi-square: χ²({dof}) = {chi2:.3f}, {p_eq(p)}, Cramér's V = {V:.3f}"
     if small > 0.2:
         res.notes.append(f"{small:.0%} of expected counts are below 5"
                          + ("; Fisher's exact test suits better." if obs.shape == (2, 2) else "; read the p-value with care."))
@@ -965,7 +971,7 @@ def _survival(df, c, alpha):
     t = Table("Log-rank test", ["Test", "p", "Significance"])
     t.rows.append([f"Log-rank ({len(names)} groups)", float(p), stars(p, alpha)])
     res.tables.insert(0, t)
-    res.summary = f"Log-rank test: p = {fmt_p(p)}"
+    res.summary = f"Log-rank test: {p_eq(p)}"
     if len(names) > 2:
         raw, comps = [], []
         for i, j in _pairs_all(names):
@@ -1260,7 +1266,7 @@ def _brackets(ax, res, as_p, alpha, fs):
     sig.sort(key=lambda t: abs(pos[str(t[0])] - pos[str(t[1])]))
     for a, b, p in sig:
         p1, p2 = sorted((pos[str(a)], pos[str(b)]))
-        txt = f"p = {fmt_p(p)}" if as_p else stars(p, alpha)
+        txt = f"{p_eq(p)}" if as_p else stars(p, alpha)
         tick = 0.015 * span
         if which == "x":
             ax.plot([p1, p1, p2, p2], [level - tick, level, level, level - tick], color="#333333", lw=0.9,
