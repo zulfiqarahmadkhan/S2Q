@@ -242,7 +242,7 @@ Nothing has to be installed first. If there is no conda, the installer installs 
 - **Linux:** in a terminal run `bash S2Q_Linux.sh`. It installs S2Q to `~/S2Q`, adds **S2Q** to the applications menu and the desktop, and does the setup in a terminal. Start S2Q from the menu afterwards. If the window does not open on Ubuntu / Debian, run `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1`.
 - **Developers:** after changing the code, run `python build_installer.py` on Windows. It builds `S2Q_Setup.exe`, `S2Q_mac.zip` and `S2Q_Linux.sh`.
 - **GitHub:** `install_and_run.bat` / `install_and_run.sh` install from GitHub (needs Git).
-- **PyTorch:** `install_torch.py` picks the build for your NVIDIA driver; see the README.
+- **PyTorch:** `install_torch.py` picks the build for your NVIDIA driver; see [installation.md](installation.md#gpu--pytorch).
 
 ## Troubleshooting
 
