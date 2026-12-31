@@ -215,4 +215,17 @@ The S2Q example data and video tutorials are licensed under [CC BY 4.0](https://
 
 S2Q installs third-party components that keep their own licences, including Cellpose and StarDist (BSD 3-Clause) and PyQt6 (GPL v3). The pretrained Cellpose models were trained on data licensed CC BY-NC; check their terms before any commercial use.
 
-If you use S2Q, its data or its tutorials, please cite the S2Q paper.
+If you use S2Q, its data or its tutorials, please cite the S2Q preprint:
+
+> Khan, Z. A., Yabrag, A., Khan, Z., & Nadeem, A. (2026). S2Q: An integrated platform for single-cell segmentation and quantitative image analysis. *bioRxiv*. https://doi.org/10.64898/2026.12.25.776781
+
+```bibtex
+@article{khan2026s2q,
+  title   = {S2Q: An integrated platform for single-cell segmentation and quantitative image analysis},
+  author  = {Khan, Zulfiqar Ahmad and Yabrag, A. and Khan, Z. and Nadeem, Aftab},
+  journal = {bioRxiv},
+  year    = {2026},
+  doi     = {10.64898/2026.12.25.776781},
+  url     = {https://www.biorxiv.org/content/10.64898/2026.12.25.776781v1}
+}
+```
